@@ -251,20 +251,24 @@ class HomeConnect(ad.ADBase):
             self._cancel_start_retry()  # A new start replaces a retry chain that is still running
         if tries > 0 and self.ADapi.get_state(self.active_program, namespace = self.HASS_namespace) == program:
             return  # The retry is not needed: the program is active now
-        if tries == 0 and self.ADapi.get_state(self.active_program, namespace = self.HASS_namespace) == program: ###
+        if tries == 0 and self.ADapi.get_state(self.active_program, namespace = self.HASS_namespace) == program:
             self.ADapi.log(f"{self.name}: {program} is already the active program. Not starting.", level = 'INFO') ###
-        elif self.away_state: ###
+            return
+        if not self._remote_start_is_on():
+            self.ADapi.log(f"{self.name}: Remote start is not on. Not starting {program}.", level = 'INFO') ###
+            return
+        if self.away_state:
             self.ADapi.log(f"{self.name}: Vacation is on. Not starting {program}.", level = 'INFO') ###
-        else:
-            self.ADapi.call_service("select/select_option",
-                entity_id = self.active_program,
-                option = program,
-                namespace = self.HASS_namespace
-            )
-            self.start_retry_handler = self.ADapi.run_in(self._check_started, START_RETRY_SECONDS,
-                program = program,
-                tries = tries + 1
-            )
+            return
+        self.ADapi.call_service("select/select_option",
+            entity_id = self.active_program,
+            option = program,
+            namespace = self.HASS_namespace
+        )
+        self.start_retry_handler = self.ADapi.run_in(self._check_started, START_RETRY_SECONDS,
+            program = program,
+            tries = tries + 1
+        )
 
     def _check_started(self, **kwargs) -> None:
         """ The appliance sets active program when it accepted the start. If not, send it again. """
