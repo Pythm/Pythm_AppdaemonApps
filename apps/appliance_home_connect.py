@@ -255,8 +255,7 @@ class HomeConnect(ad.ADBase):
             self.ADapi.log(f"{self.name}: {program} is already the active program. Not starting.", level = 'INFO') ###
             return
         if not self._remote_start_is_on():
-            self.ADapi.log(f"{self.name}: Remote start is not on. Not starting {program}.", level = 'INFO') ###
-            return
+            return  # Silent: remote start off is the normal case on most nights
         if self.away_state:
             self.ADapi.log(f"{self.name}: Vacation is on. Not starting {program}.", level = 'INFO') ###
             return
