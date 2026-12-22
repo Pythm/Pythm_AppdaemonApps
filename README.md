@@ -10,6 +10,8 @@ Small, single-purpose [AppDaemon](https://appdaemon.readthedocs.io/) apps for Ho
 > [!IMPORTANT]
 > These apps control real devices: doors, heaters, appliances and reactions to a smoke alarm. They are written for the author's own home and shared as-is. Read the notes of an app before you rely on it, and never treat `fire_alarm` as a certified safety system.
 
+> ☕ **Free to use, not free to make.** If these apps are useful to you, a small [donation](https://github.com/sponsors/Pythm) helps cover the costs and keeps me maintaining and developing them.
+
 ## Apps at a glance
 
 | App | What it does | Needs |
@@ -872,8 +874,6 @@ Only the IP (`content`) is changed, so TTL and comment stay. Only IPv4 `A` recor
 ## Contributing and support
 
 Issues and pull requests are welcome on [GitHub](https://github.com/Pythm/Pythm_AppdaemonApps). Please include the app name, your `apps.yaml` section (with secrets removed) and the relevant log lines.
-
-If these apps are useful to you, you can [buy me a coffee](https://www.buymeacoffee.com/pythm).
 
 ## License
 
