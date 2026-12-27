@@ -92,7 +92,7 @@ Do not want to look up entity ids and write YAML yourself? [`LLM_GUIDE.md`](LLM_
 | `pydantic` (pip) | `simultaneousOpened` (through `ad_config.py`). Normally already installed with AppDaemon 4.x, run `pip install pydantic` if you see an import error. |
 | MQTT plugin in AppDaemon | `wake_up`, only with `wake_up_MQTTlights` |
 
-`utils_apps.py` (snapshot helper), `email_template.py` (e-mail layout for `notify_mobiles`), `ad_config.py` (config model for `simultaneousOpened`) and `mode_names.py` (mode names, see [Mode names](#mode-names)) are modules, not apps. Do not add them to `apps.yaml`.
+`utils_apps.py` (snapshot helper), `email_template.py` (e-mail layout for `notify_mobiles`), `notify_queue.py` (night, daytime and waiting messages for `notify_mobiles`), `ad_config.py` (config model for `simultaneousOpened`) and `mode_names.py` (mode names, see [Mode names](#mode-names)) are modules, not apps. Do not add them to `apps.yaml`.
 
 ---
 
@@ -112,7 +112,7 @@ Every app section in `apps.yaml` has `module` and `class`, plus the keys it need
 
 ### Notifications
 
-`notify_receiver` is a list of the person labels you defined in `recipients` of `notify_mobiles`, not phone service names. A label that does not exist in `notify_mobiles` receives nothing. An empty list notifies nobody. Where `notify_receiver` is optional (`simultaneousOpened`), leaving it out notifies everyone.
+`notify_receiver` is a list of the person labels you defined in `recipients` of `notify_mobiles`, not phone service names. A label that does not exist in `notify_mobiles` receives nothing, and `notify_mobiles` logs a WARNING the first time. An empty list notifies nobody. Where `notify_receiver` is optional (`simultaneousOpened`), leaving it out notifies everyone.
 
 Always add the notify app under `dependencies`, so it is loaded before the app that uses it:
 
@@ -126,7 +126,21 @@ An app that cannot find its notify app logs an ERROR naming the app.
 > [!WARNING]
 > AppDaemon starts **no app at all** if a name in `dependencies` does not exist in your configuration. Remove the line when you remove the app.
 
-Who receives a message: a recipient with a `tracker` only receives while the tracker is `home`, unless the app asks to notify people who are away. A recipient without `tracker` always receives. Long press a notification on the phone to see its buttons.
+Who receives a message: a recipient with a `tracker` only receives while the tracker is `home`, unless the app asks to notify people who are away. A recipient without `tracker` counts as home. While a tracker is `unavailable` or `unknown`, the message is sent.
+
+The app that sends a notification can also ask for one of these. [`notify_mobiles`](#notify_mobiles) explains them:
+
+| Key | Default | Description |
+|---|---|---|
+| `deliver` | `now` | `morning` does not send in the night, but when the night ends. `daytime` sends between `daytime_start` (09:00) and night. |
+| `also_if_not_home` | `false` | `true` also notifies people who are away. |
+| `only_when_away` | `false` | `true` notifies only people who are away. |
+| `wait_until_home` | `false` | `true` keeps the message for a person who is away until they are home. |
+| `max_wait_hours` | `10` | How long a message waits for a person to come home. `0` is no limit. |
+
+An app has these keys in `apps.yaml` only if they are in the table of that app.
+
+Long press a notification on the phone to see its buttons.
 
 ### Vacation helper
 
@@ -199,25 +213,59 @@ notify_mobiles:
         - Me
       notify_title: 'New IP address'
       notify_message: 'New IP address is'
+      deliver: daytime               # Optional, see When and to whom
 ```
 
 | Key | Required | Default | Description |
 |---|---|---|---|
 | `recipients` | **Yes** (in practice) | `[]` | List of people. Without it every notification is dropped. |
 | `recipients[].person` | **Yes** | | Label other apps use in `notify_receiver`. |
-| `recipients[].receiver` | **Yes** | | List of notify service names (`mobile_app_...`). With `send_via: email`, the SMTP notify entities (`notify.my_email`). |
+| `recipients[].receiver` | **Yes** | | List of notify service names (`mobile_app_...`), or notify entities with the `notify.` prefix, see Receivers below. With `send_via: email`, the SMTP notify entities (`notify.my_email`). |
 | `recipients[].tracker` | No | none | `person` or `device_tracker` entity. See below. |
 | `recipients[].send_via` | No | `notify` | `email` sends with the Home Assistant `smtp.send_message` action, see Email below. |
+| `daytime_start` | No | `09:00:00` | Clock time when `daytime` messages are sent. The night also ends here if no house mode has ended it. |
+| `night_start` | No | `22:00:00` | Start of the night when no house mode has been seen. Not used with house modes. |
+| `max_wait_hours` | No | `10` | How long a message waits for a person to come home, when the calling app does not set it. `0` is no limit. |
+| `json_path` | No | `persistent/notify_mobiles/` in AppDaemon's config folder | Folder for the file with waiting messages, `<app name>.json`. A path that ends with `.json` is the file itself. The folder is created. |
 | `email_html` | No | `true` | Sends e-mail with an HTML layout and the plain text. `false` sends plain text only. |
 | `email_footer` | No | `true` | `false` removes the footer line from the HTML e-mail. |
 | `email_language` | No | `en` | Language of the footer line in the HTML e-mail: `en` or `no` (also sets the `lang` of the mail). |
-| `siri_message` | No | none | Each item: `message` (event payload to match). With `notify_receiver`, `notify_title` and `notify_message` all three are needed. |
-| `notify_state_change` | No | none | Each item: `sensor`, plus `notify_receiver`, `notify_title`, `notify_message` and optional `namespace`. The message is followed by the new state, also `unavailable` and `unknown`. |
+| `siri_message` | No | none | Each item: `message` (event payload to match). With `notify_receiver`, `notify_title` and `notify_message` all three are needed. Optional: `deliver`, `also_if_not_home`, `only_when_away`, `wait_until_home` and `max_wait_hours`. |
+| `notify_state_change` | No | none | Each item: `sensor`, plus `notify_receiver`, `notify_title`, `notify_message` and optional `namespace`, `deliver`, `also_if_not_home`, `only_when_away`, `wait_until_home` and `max_wait_hours`. The message is followed by the new state, also `unavailable` and `unknown`. |
 | `ios_event` | No | `ios.lightwand-mode-change` | Name of the iOS event used with `siri_message`. |
 
 The `MODE_CHANGE` event name and the mode names come from [Mode names](#mode-names). The old `lightwand_language` and `language_file` options are ignored.
 
-**Who receives a message.** See [Notifications](#notifications). In short: a recipient with a `tracker` only receives while it is `home`, unless the calling app asks for people who are away.
+**When and to whom.** The calling app decides, for each notification. Without any of these options a message is sent at once to everybody who is home.
+
+`deliver` is about the time only:
+
+- `now`: at once.
+- `morning`: at once, but not in the night. Then it is sent when the night ends.
+- `daytime`: at once from `daytime_start` until the night begins, otherwise at the next `daytime_start`.
+
+The night starts with the night mode in a `MODE_CHANGE` event and ends with the next mode, or at `daytime_start` if that comes first. Away mode does not start or end a night, and modes for one room (`night_bedroom`) are ignored. Until the app has seen a mode, the night is from `night_start` to `daytime_start`.
+
+These are about who is home:
+
+| Option | Home | Away | Tracker `unavailable` or `unknown` |
+|---|---|---|---|
+| none | sent | not sent | sent |
+| `also_if_not_home` | sent | sent | sent |
+| `only_when_away` | not sent | sent | sent |
+| `wait_until_home` | sent | waits | waits |
+
+`only_when_away` wins over the other two, and `also_if_not_home` over `wait_until_home`. A message that waits for the time is checked against who is home when it is sent. `max_wait_hours` counts from the moment `deliver` allows the message, so a `daytime` message from 22:30 can wait for you from 09:00 to 19:00. After that it is dropped, with a line in the log.
+
+- Waiting messages are kept in a file and survive a restart.
+- A new message with the same `tag` replaces the waiting one, and `clear_notification` with that `tag` removes it.
+- One waiting message is sent as it is. Several for the same person at the same moment become one notification with the number of messages as title and one line for each, without pictures and buttons.
+- `critical=True` makes the phone play a sound also when it is muted (iOS and Android). It is sent at once, whatever `deliver` and `wait_until_home` say. People who are away still need `also_if_not_home`.
+- E-mail receivers get the message at once with every `deliver`.
+
+**Receivers.** `data` (tag, buttons, pictures, critical) is made for the Companion app and is only sent to services that start with `mobile_app_`. Other services, also a notify group, get the message and title. A receiver that starts with `notify.` is a notify entity and gets the message and title with `notify.send_message`.
+
+**Changed in 0.4.0.** Nothing has to be changed in your `apps.yaml`, unless you have a notify group as receiver: list the phones instead, to keep tags and buttons. A tracker that is `unavailable` or `unknown` no longer stops a message, `clear_notification` is sent also to people who are away, and `data` no longer goes to other services than `mobile_app_`. The app logs a WARNING for a recipient without `person` or `receiver` and for a tracker that does not exist.
 
 **Calling it from your own app:**
 
@@ -229,8 +277,14 @@ notify.send_notification(
     message_recipient=['Me'],      # person labels, or True for everyone. An empty list, None or False: nobody
     also_if_not_home=False,
     data={'tag': 'window'},        # Companion app notification data
+    # All optional:
+    deliver='now',                 # now, morning or daytime
+    critical=False,
+    only_when_away=False,
+    wait_until_home=False,
+    max_wait_hours=None,           # None: max_wait_hours of notify_mobiles. 0: no limit
 )
-# Sending message='clear_notification' with the same tag clears it on the phone. It is only sent to mobile_app_ receivers.
+# Sending message='clear_notification' with the same tag clears it on the phone, home or not. It is only sent to mobile_app_ receivers.
 ```
 
 **Siri / iOS Shortcuts.** In the Shortcuts app add Home Assistant, Fire Event, event name `ios.lightwand-mode-change` (or your `ios_event`) and event data `{"message":"food"}`. When `siri_message` is configured, the matching entry sends its notification. Every received message is also re-fired as a `MODE_CHANGE` event, which is how Lightwand and ModeManagement receive mode changes from Shortcuts.
@@ -868,6 +922,8 @@ Only the IP (`content`) is changed, so TTL and comment stay. Only IPv4 `A` recor
 - **ERROR "Could not find app ...":** the notify app (or the price app) was not loaded when the app started. Check the name (`notify_app`, `price_app`) and add it to `dependencies`.
 - **KeyError for `notify_receiver` or another key on start:** a required key is missing, see the table of the app.
 - **Nothing happens and nothing is logged:** set `log_level: DEBUG` in the app's section, check the entity ids, and the namespace if you have more than one Home Assistant.
+- **A notification comes late or not at all:** it may be waiting. Look in `persistent/notify_mobiles/<app name>.json`, and see When and to whom under [`notify_mobiles`](#notify_mobiles).
+- **WARNING "No recipient has the person label":** `notify_receiver` in one of your apps has a name that is not a `person` in `recipients`.
 - **Mode names are English although I translated them:** see [Mode names](#mode-names) and add `dependencies: mode_translation`.
 - **Snapshot notification has no image:** the target directory must be writable by Home Assistant, contain a `www` segment and be in `allowlist_external_dirs`.
 
