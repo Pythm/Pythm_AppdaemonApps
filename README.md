@@ -437,6 +437,8 @@ The message is sent with `smtp.send_message`, as plain text and as a simple HTML
 
 Write a question in a text field in Home Assistant and press a button. The app sends the text to your AI agent through [ad-AgentGateway](https://github.com/Pythm/ad-AgentGateway), and the answer replaces the text in the field.
 
+It is a simple way to test that ad-AgentGateway reaches your agent, and handy for a short question from a dashboard. For a conversation or voice, Assist in Home Assistant is the better choice.
+
 > [!WARNING]
 > Everyone who can press the button can give your agent instructions, with all the tools the agent has. The text and the answer are also in the log of the gateway and in the history of Home Assistant.
 
