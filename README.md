@@ -275,16 +275,17 @@ The calling app decides, for each notification. Without any of these options a m
 - `morning`: at once, but not in the night. Then it is sent when the night ends.
 - `daytime`: at once from `daytime_start` until the night begins, otherwise at the next `daytime_start`.
 
-The night starts with a night mode in a `MODE_CHANGE` event. It ends with one of the modes in the table, or at `daytime_start` if that comes first.
+The night starts with a night mode in a `MODE_CHANGE` event. It ends with every mode that is not a night mode, `off` or `away`, or at `daytime_start` if that comes first. This is the same rule as in Lightwand.
 
 | Mode | The night |
 |---|---|
-| `automagical`, `morning`, `wash`, `custom` | ends |
+| `automagical`, `morning`, `wash`, `custom`, `fire`, `false-alarm`, `reset` | ends |
 | Your own mode for the whole house, for example `movie` | ends |
-| `off`, `fire`, `false-alarm`, `reset` | goes on |
-| A `message` in `siri_message` that is not a built-in mode, for example `food` | goes on |
+| A word from an iOS Shortcut, for example `food` | ends |
+| A mode that starts with `night`, for example `nightKids` | goes on |
+| `off` | goes on |
 | A mode for one room, for example `morning_bedroom` | goes on |
-| `away` | is from `night_start` to `daytime_start`, until the next mode that starts or ends a night |
+| `away` | is from `night_start` to `daytime_start`, until the next mode that starts or ends a night. `fire`, `false-alarm`, `reset` and the words in `siri_message` do not change that, because the house can still be empty |
 
 Until the app has seen a night mode, the night is also from `night_start` to `daytime_start`, whatever other modes it sees.
 

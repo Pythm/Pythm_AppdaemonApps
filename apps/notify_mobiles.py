@@ -458,12 +458,15 @@ class Notify_Mobiles(ad.ADBase):
         self._process()
 
     def _ends_night(self, mode: str) -> bool:
-        """The built-in day modes, and names that are not built in: the house has its own modes."""
+        """Every mode except night modes, off and away, as in Lightwand. The caller has handled night and away."""
+        if mode == translations.off:
+            return False  # Also used to turn off the lights at bedtime
+        if not self.house.away:
+            return True
+        # These do not mean that someone is home, so the house is still away and the clock decides
         if mode in (translations.automagical, translations.morning, translations.wash, translations.custom):
             return True
-        # off is also used to turn off the lights at bedtime. It does not start the day in Lightwand either
-        not_a_day = (translations.off, translations.fire, translations.false_alarm, translations.reset)
-        return mode not in not_a_day and mode not in self._siri_words
+        return mode not in (translations.fire, translations.false_alarm, translations.reset) and mode not in self._siri_words
 
     def _came_home(self, entity, attribute, old, new, **kwargs) -> None:
         self._process()
