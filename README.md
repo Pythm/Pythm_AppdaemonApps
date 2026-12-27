@@ -24,6 +24,7 @@ Small, single-purpose [AppDaemon](https://appdaemon.readthedocs.io/) apps for Ho
 | [`rain_notify`](#rain_notify) | Alerts on rain, wind or darkness while a window is open. | `notify_mobiles`, [ad-Weather](https://github.com/Pythm/ad-Weather) |
 | [`garagedoor`](#garagedoor) | Opens the garage when you arrive, warns when it is left open. | `notify_mobiles` |
 | [`doorbell`](#doorbell) | Notification with a camera snapshot when the doorbell rings. | `notify_mobiles` |
+| [`ask_agent`](#ask_agent) | Sends the text in an `input_text` to an AI agent when you press a button. The answer replaces the text. | [ad-AgentGateway](https://github.com/Pythm/ad-AgentGateway), `notify_mobiles` (optional) |
 | [`end_vacation`](#end_vacation) | Turns vacation mode off when someone is home or at a set date. | |
 | [`wake_up`](#wake_up) | Music and lights in the morning. | |
 | [`appliance_notify`](#appliance_notify) | Notifies when a program (dryer, washer) is finished. | `notify_mobiles` |
@@ -427,6 +428,50 @@ Set up the SMTP integration in Home Assistant (Settings, Devices & services). It
 ```
 
 The message is sent with `smtp.send_message`, as plain text and as a simple HTML layout (light and dark mode, no images). Put `email_level: warning` or `email_level: alert` in the `data` of `send_notification()` to change the colour and mark of the HTML mail; the default is `info`. Put `html`, `attachments` or `priority` in the `data` to use them; your own `html` replaces the layout. The footer of the mail credits the author of the apps and can be turned off with `email_footer: false`. Do not put SMTP passwords in `apps.yaml`; `email_config` is not used. Older setups with a legacy `notify.<name>` SMTP service can keep it as a normal receiver without `send_via`, but Home Assistant has deprecated that service.
+
+---
+
+### AI agent
+
+#### ask_agent
+
+Write a question in a text field in Home Assistant and press a button. The app sends the text to your AI agent through [ad-AgentGateway](https://github.com/Pythm/ad-AgentGateway), and the answer replaces the text in the field.
+
+> [!WARNING]
+> Everyone who can press the button can give your agent instructions, with all the tools the agent has. The text and the answer are also in the log of the gateway and in the history of Home Assistant.
+
+1. Set up [ad-AgentGateway](https://github.com/Pythm/ad-AgentGateway), a version with `ask`. With its option `dry_run` you get no answer in the field, only in the log.
+2. In Home Assistant, go to Settings, Devices & services, Helpers. Create a button, and a text helper with **maximum length 255**. The default is 100, which is short for an answer.
+3. Put both on a dashboard, and add the app:
+
+```yaml
+ask_agent:
+  module: ask_agent
+  class: AskAgent
+  dependencies:
+    - agent_gateway
+    - notify_mobiles
+  agent_gateway: agent_gateway
+  questions:
+    - button: input_button.ask_agent
+      text: input_text.ask_agent
+  notify_receiver:                   # Optional, gets the whole answer when the field is too short
+    - Me
+```
+
+| Key | Required | Default | Description |
+|---|---|---|---|
+| `agent_gateway` | **Yes** | | Name of the ad-AgentGateway app. |
+| `questions` | **Yes** | | List of `button` (`input_button`, or another entity that changes or turns `on` when pressed) and `text` (`input_text`). |
+| `timeout_seconds` | No | `300` | How long to wait for an answer. `timeout_minutes` in the gateway is the upper limit. |
+| `notify_receiver` | No | none | Person labels. They get the whole answer as a notification when it is too long for the field, also when they are away. |
+| `notify_title` | No | `Answer from the agent` | Title of that notification. |
+
+- The question stays in the field until the answer comes. More presses while the agent works do nothing.
+- Without an answer the question stays, so you can press again. The gateway logs why.
+- The agent is asked to keep the answer within the maximum length of the field. A longer answer is cut and ends with `…`. The notification has the whole answer, up to 2000 characters.
+- Nothing is sent when the field is empty, or still has the last answer in it.
+- Every question is a new conversation. The agent does not see the previous one.
 
 ---
 
