@@ -3,9 +3,14 @@
     @Pythm / https://github.com/Pythm
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from appdaemon import adbase as ad
+
+from utils_apps import delivery_options
+
+# What a notification can be about, in the order it is checked. Also the keys in the weather event
+REASONS = ('rain', 'wind', 'lux')
 
 class Rain_Notify(ad.ADBase):
 
@@ -18,7 +23,7 @@ class Rain_Notify(ad.ADBase):
             self.ADapi.log(f"{self.name}: Could not find app '{name_of_notify_app}'. Add it to 'dependencies'. Aborting setup", level = 'ERROR')
             return
         self.notify_receiver = self.args['notify_receiver']
-        self.also_if_not_home:bool = self.args.get('also_if_not_home', False)
+        self.delivery:dict = delivery_options(self.args, wait_until_home = True, max_wait_hours = 24)
 
             # Namespaces
         self.HASS_namespace = self.args.get('HASS_namespace', 'default')
@@ -47,9 +52,18 @@ class Rain_Notify(ad.ADBase):
             'lux' : (self.args.get('lux_title', 'Lux'), self.args.get('lux_message', "It's getting dark and {windows} needs attention")),
         }
 
+        # What the notification that can be out now is about. One from before a restart is not known,
+        # so at start it can be any of them.
+        self.notified:set = set(REASONS)
+
         self.ADapi.listen_event(self.weather_event, 'WEATHER_CHANGE',
             namespace = self.HASS_namespace
         )
+        for window in self.windowsensors:
+            self.ADapi.listen_state(self._window_closed, window,
+                new = 'off',
+                namespace = self.HASS_namespace
+            )
 
     def _number(self, value) -> float | None:
         try:
@@ -60,20 +74,14 @@ class Rain_Notify(ad.ADBase):
     def weather_event(self, event_name, data, **kwargs) -> None:
         """ Listens for weather change from the weather app """
 
-        if not self.push_notice:
+        values = {reason : self._number(data.get(reason)) for reason in REASONS}
+        reason = self._reason(values)
+        if reason is None:
+            # A value that is missing does not tell that the weather is over
+            if any(values[notified] is not None for notified in self.notified):
+                self._clear_notification()
             return
-
-        rain = self._number(data.get('rain'))
-        wind = self._number(data.get('wind'))
-        lux = self._number(data.get('lux'))
-
-        if rain is not None and rain >= self.rain_amount:
-            reason = 'rain'
-        elif wind is not None and wind >= self.anemometer_speed:
-            reason = 'wind'
-        elif self.lux_level is not None and lux is not None and lux < self.lux_level:
-            reason = 'lux'
-        else:
+        if not self.push_notice:
             return
 
         windows = self.windowsopened()
@@ -85,10 +93,40 @@ class Rain_Notify(ad.ADBase):
             message = message.replace('{windows}', ', '.join(windows)),
             message_title = title,
             message_recipient = self.notify_receiver,
-            also_if_not_home = self.also_if_not_home
+            data = {'tag' : str(self.name)},
+            **self.delivery
         )
+        self.notified = {reason}
         self.push_notice = False
         self.ADapi.run_in(self.resetNotify, self.notify_interval)
+
+    def _reason(self, values:dict) -> str | None:
+        """ What the weather gives reason to notify about """
+
+        if values['rain'] is not None and values['rain'] >= self.rain_amount:
+            return 'rain'
+        if values['wind'] is not None and values['wind'] >= self.anemometer_speed:
+            return 'wind'
+        if self.lux_level is not None and values['lux'] is not None and values['lux'] < self.lux_level:
+            return 'lux'
+        return None
+
+    def _window_closed(self, entity, attribute, old, new, **kwargs) -> None:
+        if not self.windowsopened():
+            self._clear_notification()
+
+    def _clear_notification(self) -> None:
+        """ Removes the notification from the phones, also one that waits for someone to come home """
+
+        if not self.notified:
+            return
+        self.notified = set()
+        self.notify_app.send_notification(
+            message = "clear_notification",
+            message_recipient = self.notify_receiver,
+            also_if_not_home = True,
+            data = {'tag' : str(self.name)}
+        )
 
     def windowsopened(self) -> list:
         """ Returns the names of the sensors that are on (open) """

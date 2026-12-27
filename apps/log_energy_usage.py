@@ -4,7 +4,7 @@
 
     @Pythm / https://github.com/Pythm
 """
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from appdaemon import adbase as ad
 import datetime
@@ -158,7 +158,9 @@ class LogEnergyUsage(ad.ADBase):
                 message = f"Consumption for {names} not available when creating usage logging. Logging starts when it is available.",
                 message_title = "Log Energy Usage",
                 message_recipient = self.notify_receiver,
-                also_if_not_home = True
+                also_if_not_home = False,
+                wait_until_home = True,
+                deliver = 'daytime'
             )
 
         self.ADapi.run_in(self._create_runtimes, 10)
@@ -266,7 +268,8 @@ class LogEnergyUsage(ad.ADBase):
                         message = f"Guest Consumption cost for {name} was {round(guestUsage,2)}",
                         message_title = "Guest Energy Usage",
                         message_recipient = self.notify_receiver,
-                        also_if_not_home = True
+                        also_if_not_home = True,
+                        deliver = 'daytime'
                     )
                     self.guest_usage[name] = 0
             if guest_slot:

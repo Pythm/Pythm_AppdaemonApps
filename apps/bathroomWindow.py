@@ -3,7 +3,7 @@
     @Pythm / https://github.com/Pythm
 
 """
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from collections import deque
 from statistics import median
@@ -140,6 +140,8 @@ class BathroomWindow(ad.ADBase):
             message_title = self.notify_title,
             message_recipient = self.notify_receiver,
             also_if_not_home = False,
+            wait_until_home = True,
+            max_wait_hours = 24,
             data = data
         )
 

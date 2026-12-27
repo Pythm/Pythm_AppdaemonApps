@@ -6,7 +6,7 @@ Turns off switches and opens screens/garagedoors
 
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from appdaemon import adbase as ad
 
@@ -61,6 +61,12 @@ class FireAlarm(ad.ADBase):
 
         self.screens:list = _as_list(self.args.get('screens', []))
 
+        self.false_alarm_action:str = 'false_alarm_' + str(self.name)
+        self.ADapi.listen_event(self._notify_event, "mobile_app_notification_action",
+            action = self.false_alarm_action,
+            namespace = self.HASS_namespace
+        )
+
     def _alarmactivated(self, entity, attribute, old, new, kwargs) -> None:
         if new == 'on':
             self.fire_active = True
@@ -89,7 +95,9 @@ class FireAlarm(ad.ADBase):
             message = f"at {name}",
             message_title = "Smoke detected",
             message_recipient = self.notify_receiver,
-            also_if_not_home = True
+            also_if_not_home = True,
+            critical = True,
+            data = {'actions' : [{ 'action' : self.false_alarm_action, 'title' : 'False alarm' }]}
         )
 
     def _turn_off_items(self) -> None:
@@ -137,10 +145,21 @@ class FireAlarm(ad.ADBase):
     def _detector_cleared(self) -> None:
         """ A detector is off. The fire mode ends when no detector is on any more. """
 
-        if not self.fire_active:
-            return
         for alarm in self.alarms:
             if self.ADapi.get_state(alarm, namespace = self.HASS_namespace) == 'on':
                 return
+        self._end_fire()
+
+    def _notify_event(self, event_name, data, **kwargs) -> None:
+        """ The False alarm button ends the fire mode, also while a detector is still on. """
+
+        if data.get('action') == self.false_alarm_action:
+            self._end_fire()
+
+    def _end_fire(self) -> None:
+        """ Fires the false alarm mode once for each fire. """
+
+        if not self.fire_active:
+            return
         self.fire_active = False
         self.ADapi.fire_event(translations.MODE_CHANGE, mode = translations.false_alarm, namespace = self.HASS_namespace)

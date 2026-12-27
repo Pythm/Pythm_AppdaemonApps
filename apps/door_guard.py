@@ -5,9 +5,11 @@ Check if sensors(door/windows) are on/opened for more than a certain time
     @Pythm / https://github.com/Pythm
 
 """
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from appdaemon import adbase as ad
+
+from utils_apps import delivery_options
 
 class DoorGuard(ad.ADBase):
 
@@ -21,7 +23,7 @@ class DoorGuard(ad.ADBase):
         self.notify_receiver = self.args['notify_receiver']
         self.notify_title = self.args['notify_title']
         self.notify_message = self.args['notify_message']
-        self.also_if_not_home:bool = self.args.get('also_if_not_home', False)
+        self.delivery:dict = delivery_options(self.args, wait_until_home = True, max_wait_hours = 24)
 
         self.HASS_namespace = self.args.get('HASS_namespace', 'default')
         self.timer_handler = None
@@ -83,8 +85,8 @@ class DoorGuard(ad.ADBase):
             message = self.notify_message.replace('{sensor}', str(name)),
             message_title = self.notify_title,
             message_recipient = self.notify_receiver,
-            also_if_not_home = self.also_if_not_home,
-            data = data
+            data = data,
+            **self.delivery
         )
 
     def _clear_notification(self) -> None:

@@ -4,10 +4,12 @@
     @Pythm / https://github.com/Pythm
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from appdaemon import adbase as ad
 from utils_apps import save_image_with_timestamp, local_path_from_target
+
+SNAPSHOT_WRITE_DELAY = 2  # seconds. Home Assistant writes the snapshot file after the service call
 
 # A media player in one of these states is left alone
 NO_STREAM_STATES = (None, 'off', 'standby', 'unavailable', 'unknown')
@@ -80,7 +82,7 @@ class Doorbell(ad.ADBase):
 
         data = {'tag' : str(self.ADapi.name)}
         if self.camera is not None:
-            data['image'] = save_image_with_timestamp(
+            path = save_image_with_timestamp(
                                                   ADapi = self.ADapi,
                                                   target_directory=self.target_directory,
                                                   local_directory=self.local_directory,
@@ -88,8 +90,14 @@ class Doorbell(ad.ADBase):
                                                   namespace=self.HASS_namespace,
                                                   keep_days=self.snapshot_keep_days,
             )
+            data['image'] = path                 # Android
+            data['attachment'] = {'url' : path}  # iOS
+            self.ADapi.run_in(self._notify_and_stream, SNAPSHOT_WRITE_DELAY, data = data)
+        else:
+            self._notify_and_stream(data = data)
 
-        # The notification first, so a problem with a media player cannot stop it
+    def _notify_and_stream(self, **kwargs) -> None:
+        # The notification first, so a problem with a media player cannot stop or delay it
         kwargs_notify = {}
         if self.notify_title is not None:
             kwargs_notify['message_title'] = self.notify_title
@@ -97,7 +105,7 @@ class Doorbell(ad.ADBase):
             message = self.notify_message,
             message_recipient = self.notify_receiver,
             also_if_not_home = self.notify_when_away,
-            data = data,
+            data = kwargs['data'],
             **kwargs_notify
         )
 

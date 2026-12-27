@@ -92,7 +92,7 @@ Do not want to look up entity ids and write YAML yourself? [`LLM_GUIDE.md`](LLM_
 | `pydantic` (pip) | `simultaneousOpened` (through `ad_config.py`). Normally already installed with AppDaemon 4.x, run `pip install pydantic` if you see an import error. |
 | MQTT plugin in AppDaemon | `wake_up`, only with `wake_up_MQTTlights` |
 
-`utils_apps.py` (snapshot helper), `email_template.py` (e-mail layout for `notify_mobiles`), `notify_queue.py` (night, daytime and waiting messages for `notify_mobiles`), `ad_config.py` (config model for `simultaneousOpened`) and `mode_names.py` (mode names, see [Mode names](#mode-names)) are modules, not apps. Do not add them to `apps.yaml`.
+`utils_apps.py` (snapshot helper and delivery options for notifications), `email_template.py` (e-mail layout for `notify_mobiles`), `notify_queue.py` (night, daytime and waiting messages for `notify_mobiles`), `ad_config.py` (config model for `simultaneousOpened`) and `mode_names.py` (mode names, see [Mode names](#mode-names)) are modules, not apps. Do not add them to `apps.yaml`.
 
 ---
 
@@ -105,7 +105,8 @@ Every app section in `apps.yaml` has `module` and `class`, plus the keys it need
 | `HASS_namespace` | all | `default` | Home Assistant namespace. Only needed with more than one Home Assistant. |
 | `notify_app` | all apps that notify | `notify_mobiles` | Name of the notify app, if you called it something else. |
 | `notify_receiver` | all apps that notify | | Person labels from `recipients` in `notify_mobiles`, see [Notifications](#notifications). |
-| `also_if_not_home` | `door_guard`, `simultaneousOpened`, `rain_notify` | `false` | `true` also notifies people who are away. |
+| `also_if_not_home` | `appliance_notify`, `door_guard`, `simultaneousOpened`, `rain_notify` | `false` | `true` also notifies people who are away at once. |
+| `deliver`, `only_when_away`, `wait_until_home`, `max_wait_hours` | `appliance_notify`, `door_guard`, `rain_notify` | see the app | When and to whom, see [Notifications](#notifications). |
 | `vacation` | `appliance_home_connect`, `espresso_machine`, `wake_up` | `input_boolean.vacation` | Vacation helper, see [Vacation helper](#vacation-helper). |
 | `dependencies` | all | | AppDaemon: apps that must be loaded first. |
 | `log`, `log_level` | all | | AppDaemon: log file and level. `log_level: DEBUG` gives more output. |
@@ -139,6 +140,17 @@ The app that sends a notification can also ask for one of these. [`notify_mobile
 | `max_wait_hours` | `10` | How long a message waits for a person to come home. `0` is no limit. |
 
 An app has these keys in `apps.yaml` only if they are in the table of that app.
+
+**Changed defaults.** Some apps now use these options. To get the old behaviour back, set the keys in the last column:
+
+| App | From version | New default | As before |
+|---|---|---|---|
+| `appliance_notify` | 0.3.0 | Only people who are home, and not in the night | `deliver: now` and `also_if_not_home: true` |
+| `door_guard`, `rain_notify` | 0.4.0, 0.3.0 | Waits up to 24 hours for people who are away, was not sent to them | `wait_until_home: false` |
+| `bathroomWindow`, `simultaneousOpened` | 0.4.0, 0.3.0 | Waits for people who are away, was not sent to them | no key |
+| `log_energy_usage` | 0.3.0 | Sent in the daytime. The message about a sensor waits for people who are away | no key |
+| `appliance_home_connect` | 0.4.0 | "Could not find a time to start" is also sent to people who are away | no key |
+| `fire_alarm` | 0.3.0 | Critical: makes a sound also on a muted phone | no key |
 
 Long press a notification on the phone to see its buttons.
 
@@ -330,13 +342,16 @@ front_door_guard:
 | `notify_receiver` | **Yes** | | Person labels in `notify_mobiles`. |
 | `notify_title` | **Yes** | | Notification title. |
 | `notify_message` | **Yes** | | Notification text. `{sensor}` is replaced with the friendly name of the sensor that is open. |
-| `also_if_not_home` | No | `false` | Set `true` to also notify people who are away, for example for a freezer door. |
+| `also_if_not_home` | No | `false` | Set `true` to also notify people who are away at once, for example for a freezer door. |
+| `wait_until_home` | No | `true` | A person who is away gets the reminder when they come home, if something is still open. `false`: not sent to people who are away. |
+| `max_wait_hours` | No | `24` | How long it waits for them. `0` is no limit. |
+| `deliver`, `only_when_away` | No | `now`, `false` | See [Notifications](#notifications). |
 
-Recipients who are not home are skipped unless `also_if_not_home` is `true`. When the sensors are closed, or you press the button, the notification is cleared on every phone.
+When the sensors are closed, or you press the button, the notification is cleared on every phone, and one that waits is removed.
 
 #### bathroomWindow
 
-Reminds you to close bathroom doors and windows once the humidity has dropped back to normal. A sensor must be open for `duration` seconds, the outdoor temperature must be at or below `check_below_temp` (from the ad-Weather `WEATHER_CHANGE` event), and the humidity must be at or below the median of the last `humidity_samples` readings plus `offset`. The reminder repeats every `duration` seconds until the window is closed or you press "Do not remind me". People who are not home are skipped.
+Reminds you to close bathroom doors and windows once the humidity has dropped back to normal. A sensor must be open for `duration` seconds, the outdoor temperature must be at or below `check_below_temp` (from the ad-Weather `WEATHER_CHANGE` event), and the humidity must be at or below the median of the last `humidity_samples` readings plus `offset`. The reminder repeats every `duration` seconds until the window is closed or you press "Do not remind me". A person who is away gets it when they come home within 24 hours, if a window is still open.
 
 ```yaml
 bathroom_window:
@@ -402,13 +417,13 @@ window_and_door:
 | `climate` | No | none | No notification while this entity is `off` or `fan_only`. |
 | `notify_receiver` | No | everyone | Person labels. If not set, everyone in `notify_mobiles` is notified. |
 | `notify_title` / `notify_message` | No | `Both door and window is open` / `Close either` | |
-| `also_if_not_home` | No | `false` | Set `true` to also notify people who are away. |
+| `also_if_not_home` | No | `false` | Set `true` to also notify people who are away at once. Otherwise they get it when they come home, if both are still open and it is within `max_wait_hours` of `notify_mobiles` (10 hours). |
 
 How it works: when a main sensor has been open for its `duration`, the notification is sent if the second sensor is open too. If it is closed, the app waits for it to be open for `simultaneous_delay` seconds. The notification is always checked against the sensors at that moment, so it is only sent when a main sensor and the second sensor are open together. The waiting continues until all the main sensors are closed, so opening the second sensor again gives a new notification. The switch also turns on when the temperature or climate filter suppresses the notification, and off, with the notification cleared on every phone, as soon as one of the two is closed. A sensor that is open when AppDaemon starts is checked after its `duration`.
 
 #### rain_notify
 
-Notifies when it rains, when it is windy, or when it is dark, while one of your window sensors is open. It listens to the `WEATHER_CHANGE` event from [ad-Weather](https://github.com/Pythm/ad-Weather). At most one notification of any kind is sent every `notify_interval` seconds (3 hours), so while the condition lasts, for example rain or darkness with a window still open, you are reminded every 3 hours until you close it. Recipients who are not home are skipped unless `also_if_not_home` is `true`.
+Notifies when it rains, when it is windy, or when it is dark, while one of your window sensors is open. It listens to the `WEATHER_CHANGE` event from [ad-Weather](https://github.com/Pythm/ad-Weather). At most one notification of any kind is sent every `notify_interval` seconds (3 hours), so while the condition lasts, for example rain or darkness with a window still open, you are reminded every 3 hours until you close it. The notification is cleared on every phone when all the sensors are off or the weather is over. A person who is away gets it when they come home, if it has not been cleared.
 
 ```yaml
 rain_notify:
@@ -433,8 +448,11 @@ rain_notify:
 | `rain_amount` | No | `0.1` | Rain threshold, in the unit your ad-Weather sensor reports. |
 | `anemometer_speed` | No | `40` | Wind threshold, in the unit your ad-Weather sensor reports. |
 | `lux_level` | No | none | Notify when lux is below this value. |
-| `notify_interval` | No | `10800` | Seconds before another notification can be sent. Shared by rain, wind and lux. |
-| `also_if_not_home` | No | `false` | Set `true` to also notify people who are away. |
+| `notify_interval` | No | `10800` | Seconds before another notification can be sent. Shared by rain, wind and lux. It also counts after the notification is cleared, so rain that starts again within the interval gives no new one. |
+| `also_if_not_home` | No | `false` | Set `true` to also notify people who are away at once. |
+| `wait_until_home` | No | `true` | A person who is away gets the notification when they come home. `false`: not sent to people who are away. |
+| `max_wait_hours` | No | `24` | How long it waits for them. `0` is no limit. |
+| `deliver`, `only_when_away` | No | `now`, `false` | See [Notifications](#notifications). |
 | `rain_title` / `wind_title` / `lux_title` | No | `Rain` / `Wind` / `Lux` | |
 | `rain_message` / `wind_message` / `lux_message` | No | `It's raining and {windows} is open` / `It's windy and {windows} is open` / `It's getting dark and {windows} needs attention` | `{windows}` is replaced with the friendly names of the sensors that are on, separated by commas. |
 
@@ -470,7 +488,7 @@ garage_door:
 | `auto_open` | No | none | **List** of items with `presence` (**required**, a `person` or tracker) and `switch` (optional `input_boolean`). An item without `presence` is ignored with an ERROR. |
 | `camera` | No | none | Camera for the notification photo. |
 | `target_directory` | No | `www/snapshots/` | Snapshot folder. The path must contain a `www` segment, exist for Home Assistant, and be in Home Assistant's `allowlist_external_dirs`. |
-| `snapshot_keep_days` | No | none | Delete snapshots (`image_*.jpg`) in `target_directory` older than this many days after each new snapshot. Without it nothing is ever deleted. Applies to every snapshot in that folder, also from other apps. Files in `www` are served at `/local/` without login. |
+| `snapshot_keep_days` | No | none | Delete snapshots (`image_*.jpg`) in `target_directory` older than this many days after each new snapshot. Without it nothing is ever deleted. Applies to every snapshot in that folder, also from other apps. Files in `www` are served at `/local/` without login. AppDaemon must have the folder at the same path as Home Assistant, otherwise nothing is deleted. The app logs a WARNING once if AppDaemon does not find a new snapshot there. |
 
 **Auto-open.** With a `switch`, turning the switch on arms the door for that person. When the person arrives home (the state changes to `home` from `not_home` or a zone), the garage is opened and the switch is turned off, so it has to be turned on again for the next arrival. Arrival from `unavailable` or `unknown`, for example after a restart of Home Assistant or the tracker, does not open the door. Without a `switch` the item is armed when AppDaemon starts and opens the door once; it is armed again only when the app reloads, so use a switch.
 
@@ -515,7 +533,7 @@ doorbell:
 | `daytime_volume` / `nighttime_volume` | No | `80` / `30` | |
 | `daytime_start` / `daytime_stop` | No | `06:00:00` / `22:00:00` | When the chime volume changes. It is also set when the app starts. |
 
-The notification is sent first, before the stream is started, so a problem with a media player cannot stop it. Every ring takes a new snapshot and sends a new notification.
+The notification is sent first, before the stream is started, so a problem with a media player cannot stop it. With a camera both come 2 seconds after the ring, so Home Assistant has time to save the picture. The picture is sent for Android (`image`) and iOS (`attachment`). Every ring takes a new snapshot and sends a new notification.
 
 ---
 
@@ -629,6 +647,9 @@ tumble_dryer:
 | `dryer_switch` | No | none | A switch-like entity (`switch`, `input_boolean`, `light`). Adds a "Turn Off" button. |
 | `turn_off_after` / `turn_off_before` | No | `22:00:00` / `07:00:00` | Window for the automatic turn-off. Used only with `dryer_switch`. |
 | `turn_back_on_after` | No | `60` | Seconds until the switch is turned on again after the app turned it off. `0` never turns it back on. Used only with `dryer_switch`. |
+| `deliver` | No | `morning` | A program that finishes in the night is notified when the night ends. `now` sends at once. See [Notifications](#notifications). |
+| `also_if_not_home` | No | `false` | Set `true` to also notify people who are away. |
+| `only_when_away`, `wait_until_home`, `max_wait_hours` | No | `false`, `false`, `10` | See [Notifications](#notifications). |
 
 Whenever the app turns the switch off (button or window), it turns it back **on** after `turn_back_on_after` seconds. If you switch it off yourself, nothing is turned back on.
 
@@ -676,7 +697,7 @@ dishwasher:
 | `vacation` | No | `input_boolean.vacation` | Blocks the actual start while on. Scheduling and notifications still happen. |
 | `price_app` | No | `electricalPriceCalc` | Name of the ElectricalPriceCalc app. |
 
-How the day or night program is chosen: from `night.finish_by - night.running_time` up to `day.finish_by - day.running_time` (03:00 to 13:00 with the values above) the day program is used, otherwise the night program. Notification buttons let you start either program immediately. When you press remote start and the program has to wait for the night or away mode, you get a notification right away ("Remote start registered. ... starts when the mode is ..."), so you know the integration reported it. When the start is planned for a later time you get "Starting ... at HH:MM". When it starts at once there is no notification. With `run_during_nightmode` or `run_during_awaymode` set, a remote start waits for that mode, unless the house is already in it (the app tracks the house mode from `MODE_CHANGE` events since it started). The app only schedules when you press remote start (`off` to `on`) or when the whole-house `night` or `away` mode event arrives (room modes such as a variant of night for one room are ignored); remote start is checked when the program is about to start, not when the mode changes. It does not schedule at startup, because Home Connect keeps remote start on after a wash. If the appliance does not accept the start (Home Connect sometimes answers BadRequest), the app checks the active program after a minute and sends the start again, up to 3 more times. If it still has not started, it logs a WARNING and sends a notification. Skipped starts (remote start off, vacation, program already active) are logged at INFO. If AppDaemon restarts while a start is waiting, press remote start again. If the price app has no start time yet (for example before tomorrow's prices are published), the app asks again every 30 minutes, up to 6 times, then sends a notification and does not start. Mode names and the `MODE_CHANGE` event come from `ad-Lightwand` when it is installed, otherwise English.
+How the day or night program is chosen: from `night.finish_by - night.running_time` up to `day.finish_by - day.running_time` (03:00 to 13:00 with the values above) the day program is used, otherwise the night program. Notification buttons let you start either program immediately. When you press remote start and the program has to wait for the night or away mode, you get a notification right away ("Remote start registered. ... starts when the mode is ..."), so you know the integration reported it. When the start is planned for a later time you get "Starting ... at HH:MM". When it starts at once there is no notification. With `run_during_nightmode` or `run_during_awaymode` set, a remote start waits for that mode, unless the house is already in it (the app tracks the house mode from `MODE_CHANGE` events since it started). The app only schedules when you press remote start (`off` to `on`) or when the whole-house `night` or `away` mode event arrives (room modes such as a variant of night for one room are ignored); remote start is checked when the program is about to start, not when the mode changes. It does not schedule at startup, because Home Connect keeps remote start on after a wash. If the appliance does not accept the start (Home Connect sometimes answers BadRequest), the app checks the active program after a minute and sends the start again, up to 3 more times. If it still has not started, it logs a WARNING and sends a notification. Skipped starts (remote start off, vacation, program already active) are logged at INFO. If AppDaemon restarts while a start is waiting, press remote start again. If the price app has no start time yet (for example before tomorrow's prices are published), the app asks again every 30 minutes, up to 6 times, then sends a notification, also to people who are away, and does not start. Mode names and the `MODE_CHANGE` event come from `ad-Lightwand` when it is installed, otherwise English.
 
 **Note:** when vacation turns off, the day program is scheduled whatever the time of day, also if remote start is off.
 
@@ -740,7 +761,7 @@ log_energy_usage:
 | Key | Required | Default | Description |
 |---|---|---|---|
 | `items` | **Yes** | | List of items, see below. |
-| `notify_receiver` | **Yes** | | Person labels (for guest-cost notifications). The app fails to start without it. |
+| `notify_receiver` | **Yes** | | Person labels. The guest cost is sent in the daytime, also to people who are away. A message about a sensor that is not available at startup is sent in the daytime and waits for people who are away. The app fails to start without this key. |
 | `csv_folder_path` | No | `/conf/db/` | Writable folder. It is created if it does not exist. |
 | `electricalPriceApp` | No | `electricalPriceCalc` | Name of the price app. |
 | `max_kw` | No | `100` | The most power a sensor can plausibly show. A reading that moves more than `max_kw` times the hours since the last good reading is not trusted, see below. Can be set per item too. |
@@ -881,7 +902,9 @@ firealarm:
 | `screens` | No | none | Cover, or a list, to open when someone is home. A cover is opened unless its `current_position` is 100. |
 | `modeManagementApp` | No | none | ModeManagement app name used for "anyone home". Without it, or if the app is not found (a WARNING is logged), someone is assumed to be home. |
 
-The notification names the detector by its friendly name and is sent before the devices are turned off. Without the notify app (an ERROR is logged) the rest still works.
+The notification names the detector by its friendly name and is sent before the devices are turned off. It is critical, so the phone plays a sound also when it is muted (on iOS the Companion app must be allowed to send critical alerts). Without the notify app (an ERROR is logged) the rest still works.
+
+**False alarm button.** The notification has a "False alarm" button. It fires the `false_alarm` mode at once, also while a detector is still `on`. Everyone in `notify_receiver` with the Companion app can press it. It works once for each fire, and does nothing when there is no fire. What the app has turned off or opened stays that way. A detector that turns `on` after that is a new fire.
 
 **When the fire mode ends.** The `false_alarm` mode is fired when a detector returns to `off` and no detector is `on` any more, also when it went `on`, `unavailable`, `off`. A fire that is going on when AppDaemon starts is ended the same way. The mode names come from Lightwand's `translations.json` when Lightwand is installed, otherwise the English defaults are used (see [Mode names](#mode-names)).
 
@@ -926,6 +949,7 @@ Only the IP (`content`) is changed, so TTL and comment stay. Only IPv4 `A` recor
 - **WARNING "No recipient has the person label":** `notify_receiver` in one of your apps has a name that is not a `person` in `recipients`.
 - **Mode names are English although I translated them:** see [Mode names](#mode-names) and add `dependencies: mode_translation`.
 - **Snapshot notification has no image:** the target directory must be writable by Home Assistant, contain a `www` segment and be in `allowlist_external_dirs`.
+- **WARNING "AppDaemon does not find the snapshot":** if the picture is in the notification, only the clean-up is affected (`snapshot_keep_days`). Give AppDaemon the folder at the same path as Home Assistant.
 
 ## Contributing and support
 

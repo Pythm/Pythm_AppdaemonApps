@@ -4,7 +4,7 @@
     @Pythm / https://github.com/Pythm
 """
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 
 from appdaemon import adbase as ad
 import datetime
@@ -224,7 +224,7 @@ class HomeConnect(ad.ADBase):
             message = f"Could not find a time to start {program['program']}. Not started. Use the buttons to start it now.",
             message_title = "Appliances",
             message_recipient = self.notify_receiver,
-            also_if_not_home = False,
+            also_if_not_home = True,
             data = self._notification_data()
         )
 
