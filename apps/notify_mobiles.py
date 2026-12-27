@@ -56,6 +56,8 @@ class Notify_Mobiles(ad.ADBase):
 
         self._warned = set()
         self._recipient_by_key = {}
+        # Words that are messages. ios_event sends them on as modes too
+        self._siri_words = {entry.get('message') for entry in self.args.get('siri_message') or []}
         self._check_recipients()
         self._setup_waiting()
 
@@ -204,7 +206,7 @@ class Notify_Mobiles(ad.ADBase):
         message : str
             The text that will appear in the notification. Mandatory.
             ``clear_notification`` clears the notification with the same tag
-            on mobile_app devices and is not sent to other receivers. It is
+            on Companion app devices and is not sent to other receivers. It is
             sent at once, home or not, and removes a waiting message with
             the same tag.
         message_title : str, optional
@@ -219,7 +221,7 @@ class Notify_Mobiles(ad.ADBase):
             currently ``home`` the notification is skipped for that recipient.
             A tracker that is ``unavailable`` or ``unknown`` does not stop it.
         data : dict, optional
-            Extra data passed to mobile_app receivers. ``clickAction`` is added
+            Extra data passed to Companion app receivers. ``clickAction`` is added
             automatically if missing. ``email_level`` (``info``, ``warning`` or
             ``alert``) sets the look of the HTML e-mail and is not passed on.
         deliver : str, optional
@@ -352,10 +354,13 @@ class Notify_Mobiles(ad.ADBase):
             receivers = [receivers]
 
         for receiver in receivers:
-            is_mobile_app = str(receiver).startswith('mobile_app_')
+            # companion_app is for a group of phones, which can have any name. A notify entity never takes data
+            is_companion = str(receiver).startswith('mobile_app_') or (
+                bool(recipient.get('companion_app')) and not str(receiver).startswith('notify.')
+            )
             if message == 'clear_notification':
                 # Only the Companion app understands this message
-                if send_via_email or not is_mobile_app:
+                if send_via_email or not is_companion:
                     continue
                 self.ADapi.call_service(
                     f'notify/{receiver}',
@@ -379,7 +384,7 @@ class Notify_Mobiles(ad.ADBase):
                     title=title,
                     **email_kwargs,
                 )
-            elif is_mobile_app:
+            elif is_companion:
                 self.ADapi.call_service(
                     f'notify/{receiver}',
                     namespace=self.HASS_namespace,
@@ -436,13 +441,29 @@ class Notify_Mobiles(ad.ADBase):
             self._dirty = True
 
     def _mode_event(self, event_name, data, **kwargs) -> None:
-        """House modes start and end the night. Room modes (<mode>_<room>) do not, and away changes nothing."""
+        """Night modes start the night and other house modes end it. While the house is away the clock decides."""
         mode = data.get('mode')
-        if not isinstance(mode, str) or '_' in mode or mode == translations.away:
+        if not isinstance(mode, str) or '_' in mode:
+            return  # <mode>_<room> is for one room
+        if mode == translations.away:
+            changed = self.house.away_mode()
+        elif mode.startswith(translations.night):
+            changed = self.house.house_mode(True, self._now())
+        elif self._ends_night(mode):
+            changed = self.house.house_mode(False, self._now())
+        else:
             return
-        if self.house.house_mode(mode.startswith(translations.night), self._now()):
+        if changed:
             self._dirty = True
         self._process()
+
+    def _ends_night(self, mode: str) -> bool:
+        """The built-in day modes, and names that are not built in: the house has its own modes."""
+        if mode in (translations.automagical, translations.morning, translations.wash, translations.custom):
+            return True
+        # off is also used to turn off the lights at bedtime. It does not start the day in Lightwand either
+        not_a_day = (translations.off, translations.fire, translations.false_alarm, translations.reset)
+        return mode not in not_a_day and mode not in self._siri_words
 
     def _came_home(self, entity, attribute, old, new, **kwargs) -> None:
         self._process()

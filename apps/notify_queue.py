@@ -63,15 +63,16 @@ def from_iso(text: str | None) -> datetime | None:
 class HouseClock:
     """Knows if the house is in night or daytime. All datetimes in and out are UTC.
 
-    The house modes decide. Until a mode is seen, the night is the clock window night_start to daytime_start.
+    The house modes decide. Until a night mode is seen, and while the house is away, the night is the
+    clock window night_start to daytime_start.
     """
 
     def __init__(self, tz, daytime_start: time, night_start: time) -> None:
         self.tz = tz
         self.daytime_start = daytime_start
         self.night_start = night_start
-        self.mode_seen = False
-        self.night_since: datetime | None = None  # Start of the last night, kept when it is over
+        self.away = False  # The last house mode was away
+        self.night_since: datetime | None = None  # Start of the last night, kept when it is over. None: no night mode yet
         self.night_ended = True  # The last night was ended by a house mode
 
     def _at(self, day, clock: time) -> datetime:
@@ -94,16 +95,19 @@ class HouseClock:
     def _clock_night(self, now: datetime) -> bool:
         return self._last(self.night_start, now) > self._last(self.daytime_start, now)
 
+    def _clock_decides(self) -> bool:
+        return self.away or self.night_since is None
+
     def is_night(self, now: datetime) -> bool:
-        if not self.mode_seen:
+        if self._clock_decides():
             return self._clock_night(now)
         return not self.night_ended and self.next_daytime(self.night_since) > now
 
     def is_daytime(self, now: datetime) -> bool:
         """From daytime_start until the house enters night."""
-        if not self.mode_seen:
+        if self._clock_decides():
             return not self._clock_night(now)
-        return self.night_since is None or self.night_since < self._last(self.daytime_start, now)
+        return self.night_since < self._last(self.daytime_start, now)
 
     def time_is_right(self, deliver: str, now: datetime) -> bool:
         if deliver == 'morning':
@@ -114,14 +118,17 @@ class HouseClock:
 
     def house_mode(self, night: bool, now: datetime) -> bool:
         """A house mode other than away has arrived. Returns True when something changed."""
+        if self.night_since is None and not night:
+            self.away = False
+            return False  # The clock decides until the first night mode
         before = self.dump()
         in_night = self.is_night(now)
-        if not self.mode_seen:
-            self.mode_seen = True
-            if in_night:
-                # Morning mode before daytime_start must not look like daytime
-                self.night_since = self._last(self.night_start, now)
-                self.night_ended = False
+        if in_night and self._clock_decides():
+            # The night of the clock goes on as a night of the house. Without this, morning mode
+            # before daytime_start would look like daytime
+            self.night_since = self._last(self.night_start, now)
+            self.night_ended = False
+        self.away = False
         if not night:
             self.night_ended = True
         elif not in_night:
@@ -129,17 +136,23 @@ class HouseClock:
             self.night_ended = False
         return self.dump() != before
 
+    def away_mode(self) -> bool:
+        """Away mode has arrived. Returns True when something changed."""
+        before = self.dump()
+        self.away = True
+        return self.dump() != before
+
     def dump(self) -> dict | None:
-        if not self.mode_seen:
+        if self.night_since is None:
             return None
-        return {'night_since': to_iso(self.night_since), 'night_ended': self.night_ended}
+        return {'night_since': to_iso(self.night_since), 'night_ended': self.night_ended, 'away': self.away}
 
     def load(self, stored: dict | None) -> None:
         if not stored:
             return
         self.night_since = from_iso(stored['night_since'])
-        self.night_ended = bool(stored['night_ended']) or self.night_since is None
-        self.mode_seen = True
+        self.night_ended = bool(stored['night_ended'])
+        self.away = bool(stored.get('away', False))
 
 
 def read_json(path: str) -> dict:

@@ -135,7 +135,7 @@ The app that sends a notification can also ask for one of these. [`notify_mobile
 |---|---|---|
 | `deliver` | `now` | `morning` does not send in the night, but when the night ends. `daytime` sends between `daytime_start` (09:00) and night. |
 | `also_if_not_home` | `false` | `true` also notifies people who are away. |
-| `only_when_away` | `false` | `true` notifies only people who are away. |
+| `only_when_away` | `false` | `true` notifies only people who are away. A recipient without `tracker` counts as home and does not get it. |
 | `wait_until_home` | `false` | `true` keeps the message for a person who is away until they are home. |
 | `max_wait_hours` | `10` | How long a message waits for a person to come home. `0` is no limit. |
 
@@ -233,10 +233,11 @@ notify_mobiles:
 | `recipients` | **Yes** (in practice) | `[]` | List of people. Without it every notification is dropped. |
 | `recipients[].person` | **Yes** | | Label other apps use in `notify_receiver`. |
 | `recipients[].receiver` | **Yes** | | List of notify service names (`mobile_app_...`), or notify entities with the `notify.` prefix, see Receivers below. With `send_via: email`, the SMTP notify entities (`notify.my_email`). |
-| `recipients[].tracker` | No | none | `person` or `device_tracker` entity. See below. |
+| `recipients[].tracker` | No | none | `person` or `device_tracker` entity. Without it the recipient counts as home and gets no `only_when_away` notifications. See below. |
+| `recipients[].companion_app` | No | `false` | `true` when a receiver is a group of phones with the Companion app, see Receivers below. Not needed for `mobile_app_...`. |
 | `recipients[].send_via` | No | `notify` | `email` sends with the Home Assistant `smtp.send_message` action, see Email below. |
 | `daytime_start` | No | `09:00:00` | Clock time when `daytime` messages are sent. The night also ends here if no house mode has ended it. |
-| `night_start` | No | `22:00:00` | Start of the night when no house mode has been seen. Not used with house modes. |
+| `night_start` | No | `22:00:00` | Start of the night when no night mode has been seen, and while the house is in away mode. |
 | `max_wait_hours` | No | `10` | How long a message waits for a person to come home, when the calling app does not set it. `0` is no limit. |
 | `json_path` | No | `persistent/notify_mobiles/` in AppDaemon's config folder | Folder for the file with waiting messages, `<app name>.json`. A path that ends with `.json` is the file itself. The folder is created. |
 | `email_html` | No | `true` | Sends e-mail with an HTML layout and the plain text. `false` sends plain text only. |
@@ -256,7 +257,18 @@ The `MODE_CHANGE` event name and the mode names come from [Mode names](#mode-nam
 - `morning`: at once, but not in the night. Then it is sent when the night ends.
 - `daytime`: at once from `daytime_start` until the night begins, otherwise at the next `daytime_start`.
 
-The night starts with the night mode in a `MODE_CHANGE` event and ends with the next mode, or at `daytime_start` if that comes first. Away mode does not start or end a night, and modes for one room (`night_bedroom`) are ignored. Until the app has seen a mode, the night is from `night_start` to `daytime_start`.
+The night starts with a night mode in a `MODE_CHANGE` event. It ends with one of the modes in the table, or at `daytime_start` if that comes first.
+
+| Mode | The night |
+|---|---|
+| `automagical`, `morning`, `wash`, `custom` | ends |
+| Your own mode for the whole house, for example `movie` | ends |
+| `off`, `fire`, `false-alarm`, `reset` | goes on |
+| A `message` in `siri_message` that is not a built-in mode, for example `food` | goes on |
+| A mode for one room, for example `morning_bedroom` | goes on |
+| `away` | is from `night_start` to `daytime_start`, until the next mode that starts or ends a night |
+
+Until the app has seen a night mode, the night is also from `night_start` to `daytime_start`, whatever other modes it sees.
 
 These are about who is home:
 
@@ -267,6 +279,8 @@ These are about who is home:
 | `only_when_away` | not sent | sent | sent |
 | `wait_until_home` | sent | waits | waits |
 
+A recipient without `tracker` counts as home, so `only_when_away` notifications are **not** sent to them. This also applies to e-mail recipients. Add a `tracker` to everyone who should get them.
+
 `only_when_away` wins over the other two, and `also_if_not_home` over `wait_until_home`. A message that waits for the time is checked against who is home when it is sent. `max_wait_hours` counts from the moment `deliver` allows the message, so a `daytime` message from 22:30 can wait for you from 09:00 to 19:00. After that it is dropped, with a line in the log.
 
 - Waiting messages are kept in a file and survive a restart.
@@ -275,9 +289,19 @@ These are about who is home:
 - `critical=True` makes the phone play a sound also when it is muted (iOS and Android). It is sent at once, whatever `deliver` and `wait_until_home` say. People who are away still need `also_if_not_home`.
 - E-mail receivers get the message at once with every `deliver`.
 
-**Receivers.** `data` (tag, buttons, pictures, critical) is made for the Companion app and is only sent to services that start with `mobile_app_`. Other services, also a notify group, get the message and title. A receiver that starts with `notify.` is a notify entity and gets the message and title with `notify.send_message`.
+**Receivers.** `data` (tag, buttons, pictures, critical) is made for the Companion app and is only sent to services that start with `mobile_app_`. Other services get the message and title. A receiver that starts with `notify.` is a notify entity and gets the message and title with `notify.send_message`.
 
-**Changed in 0.4.0.** Nothing has to be changed in your `apps.yaml`, unless you have a notify group as receiver: list the phones instead, to keep tags and buttons. A tracker that is `unavailable` or `unknown` no longer stops a message, `clear_notification` is sent also to people who are away, and `data` no longer goes to other services than `mobile_app_`. The app logs a WARNING for a recipient without `person` or `receiver` and for a tracker that does not exist.
+A notify group can have any name. If all its members are phones with the Companion app, set `companion_app: true` on the recipient, so the group also gets `data` and `clear_notification`. The key applies to every receiver of that recipient, except notify entities. It is for a group that is a notify service (made in YAML with `platform: group`). A group that is a notify entity cannot take `data`: list the phones instead.
+
+```yaml
+  recipients:
+    - person: Family
+      receiver:
+        - all_phones               # notify.all_phones without "notify."
+      companion_app: true
+```
+
+**Changed in 0.4.0.** Nothing has to be changed in your `apps.yaml`, unless you have a notify group as receiver: set `companion_app: true` or list the phones instead, to keep tags and buttons. A tracker that is `unavailable` or `unknown` no longer stops a message, `clear_notification` is sent also to people who are away, and `data` only goes to `mobile_app_` services and recipients with `companion_app`. The app logs a WARNING for a recipient without `person` or `receiver` and for a tracker that does not exist.
 
 **Calling it from your own app:**
 
@@ -296,7 +320,7 @@ notify.send_notification(
     wait_until_home=False,
     max_wait_hours=None,           # None: max_wait_hours of notify_mobiles. 0: no limit
 )
-# Sending message='clear_notification' with the same tag clears it on the phone, home or not. It is only sent to mobile_app_ receivers.
+# Sending message='clear_notification' with the same tag clears it on the phone, home or not. It is only sent to phones with the Companion app.
 ```
 
 **Siri / iOS Shortcuts.** In the Shortcuts app add Home Assistant, Fire Event, event name `ios.lightwand-mode-change` (or your `ios_event`) and event data `{"message":"food"}`. When `siri_message` is configured, the matching entry sends its notification. Every received message is also re-fired as a `MODE_CHANGE` event, which is how Lightwand and ModeManagement receive mode changes from Shortcuts.
@@ -423,7 +447,7 @@ How it works: when a main sensor has been open for its `duration`, the notificat
 
 #### rain_notify
 
-Notifies when it rains, when it is windy, or when it is dark, while one of your window sensors is open. It listens to the `WEATHER_CHANGE` event from [ad-Weather](https://github.com/Pythm/ad-Weather). At most one notification of any kind is sent every `notify_interval` seconds (3 hours), so while the condition lasts, for example rain or darkness with a window still open, you are reminded every 3 hours until you close it. The notification is cleared on every phone when all the sensors are off or the weather is over. A person who is away gets it when they come home, if it has not been cleared.
+Notifies when it rains, when it is windy, or when it is dark, while one of your window sensors is open. It listens to the `WEATHER_CHANGE` event from [ad-Weather](https://github.com/Pythm/ad-Weather). At most one notification of any kind is sent every `notify_interval` seconds (3 hours), so while the condition lasts, for example rain or darkness with a window still open, you are reminded every 3 hours until you close it. The notification is cleared on every phone when all the sensors are off or the weather is over. After that, a new one can be sent when an hour has passed since the last one, for example when it starts to rain again. A person who is away gets it when they come home, if it has not been cleared.
 
 ```yaml
 rain_notify:
@@ -448,7 +472,7 @@ rain_notify:
 | `rain_amount` | No | `0.1` | Rain threshold, in the unit your ad-Weather sensor reports. |
 | `anemometer_speed` | No | `40` | Wind threshold, in the unit your ad-Weather sensor reports. |
 | `lux_level` | No | none | Notify when lux is below this value. |
-| `notify_interval` | No | `10800` | Seconds before another notification can be sent. Shared by rain, wind and lux. It also counts after the notification is cleared, so rain that starts again within the interval gives no new one. |
+| `notify_interval` | No | `10800` | Seconds before another notification can be sent. Shared by rain, wind and lux. When the notification has been cleared, it is 3600 (one hour from when it was sent), or `notify_interval` if that is shorter. |
 | `also_if_not_home` | No | `false` | Set `true` to also notify people who are away at once. |
 | `wait_until_home` | No | `true` | A person who is away gets the notification when they come home. `false`: not sent to people who are away. |
 | `max_wait_hours` | No | `24` | How long it waits for them. `0` is no limit. |
@@ -492,7 +516,7 @@ garage_door:
 
 **Auto-open.** With a `switch`, turning the switch on arms the door for that person. When the person arrives home (the state changes to `home` from `not_home` or a zone), the garage is opened and the switch is turned off, so it has to be turned on again for the next arrival. Arrival from `unavailable` or `unknown`, for example after a restart of Home Assistant or the tracker, does not open the door. Without a `switch` the item is armed when AppDaemon starts and opens the door once; it is armed again only when the app reloads, so use a switch.
 
-**Warning.** On a `MODE_CHANGE` event with the night or away mode, a notification with a "Close" button is sent to `notify_receiver`, also to people who are away, if the garage state is not `closed` or `closing`. Mode names come from [ad-Lightwand](https://github.com/Pythm/ad-Lightwand) when it is installed, otherwise English (see [Mode names](#mode-names)).
+**Warning.** On a `MODE_CHANGE` event with the night or away mode, a notification with a "Close" button is sent to `notify_receiver`, also to people who are away, if the garage state is not `closed` or `closing`. With a camera it comes 2 seconds after the mode, so Home Assistant has time to save the picture. The picture is sent for Android (`image`) and iOS (`attachment`). Mode names come from [ad-Lightwand](https://github.com/Pythm/ad-Lightwand) when it is installed, otherwise English (see [Mode names](#mode-names)).
 
 #### doorbell
 

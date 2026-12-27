@@ -12,6 +12,9 @@ from utils_apps import delivery_options
 # What a notification can be about, in the order it is checked. Also the keys in the weather event
 REASONS = ('rain', 'wind', 'lux')
 
+# Seconds between two notifications when the first one has been cleared
+CLEARED_INTERVAL = 3600
+
 class Rain_Notify(ad.ADBase):
 
     def initialize(self):
@@ -33,8 +36,10 @@ class Rain_Notify(ad.ADBase):
             windowsensors = [windowsensors]
         self.windowsensors:list = list(windowsensors)
 
-        # Only one notification of any kind is sent every notify_interval seconds
-        self.push_notice = True
+        # Only one notification of any kind is sent every notify_interval seconds.
+        # When it has been cleared a new one can come after CLEARED_INTERVAL.
+        self.sent_at:float = 0
+        self.next_notice:float = 0
         self.notify_interval:int = int(self.args.get('notify_interval', 10800))
 
         self.rain_amount:float = float(self.args.get('rain_amount', 0.1))
@@ -81,7 +86,8 @@ class Rain_Notify(ad.ADBase):
             if any(values[notified] is not None for notified in self.notified):
                 self._clear_notification()
             return
-        if not self.push_notice:
+        now = self.ADapi.get_now().timestamp()
+        if now < self.next_notice:
             return
 
         windows = self.windowsopened()
@@ -97,8 +103,8 @@ class Rain_Notify(ad.ADBase):
             **self.delivery
         )
         self.notified = {reason}
-        self.push_notice = False
-        self.ADapi.run_in(self.resetNotify, self.notify_interval)
+        self.sent_at = now
+        self.next_notice = now + self.notify_interval
 
     def _reason(self, values:dict) -> str | None:
         """ What the weather gives reason to notify about """
@@ -121,6 +127,7 @@ class Rain_Notify(ad.ADBase):
         if not self.notified:
             return
         self.notified = set()
+        self.next_notice = min(self.next_notice, self.sent_at + CLEARED_INTERVAL)
         self.notify_app.send_notification(
             message = "clear_notification",
             message_recipient = self.notify_receiver,
@@ -137,8 +144,3 @@ class Rain_Notify(ad.ADBase):
                 name = self.ADapi.get_state(window, attribute = 'friendly_name', namespace = self.HASS_namespace)
                 opened.append(str(name or window).strip())
         return opened
-
-    def resetNotify(self, **kwargs) -> None:
-        """ Reset the timeout to send notification again """
-
-        self.push_notice = True

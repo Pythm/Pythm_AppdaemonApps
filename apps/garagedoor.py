@@ -4,12 +4,14 @@ Opening and closing of a cover entity
     @Pythm / https://github.com/Pythm
 """
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 from appdaemon import adbase as ad
 from utils_apps import save_image_with_timestamp, local_path_from_target
 
 from mode_names import translations
+
+SNAPSHOT_WRITE_DELAY = 2  # seconds. Home Assistant writes the snapshot file after the service call
 
 # A change from one of these states to home is not an arrival
 NOT_AWAY_STATES = ('unavailable', 'unknown', None)
@@ -84,7 +86,7 @@ class GarageDoor(ad.ADBase):
             'actions' : [{ 'action' : self.close_garagedoor_action, 'title' : 'Close' }]
             }
         if self.camera is not None:
-            local_path = save_image_with_timestamp(
+            path = save_image_with_timestamp(
                                                     ADapi = self.ADapi,
                                                     target_directory=self.target_directory,
                                                     local_directory=self.local_directory,
@@ -92,14 +94,19 @@ class GarageDoor(ad.ADBase):
                                                     namespace=self.HASS_namespace,
                                                     keep_days=self.snapshot_keep_days,
             )
-            data.update({ 'image' : local_path })
+            data['image'] = path                 # Android
+            data['attachment'] = {'url' : path}  # iOS
+            self.ADapi.run_in(self._notify_garage_open, SNAPSHOT_WRITE_DELAY, data = data)
+        else:
+            self._notify_garage_open(data = data)
 
+    def _notify_garage_open(self, **kwargs) -> None:
         self.notify_app.send_notification(
             message = "Close the garage?",
             message_title = "Garage still open",
             message_recipient = self.notify_receiver,
             also_if_not_home = True,
-            data = data
+            data = kwargs['data']
         )
 
     def open_garage_door(self):

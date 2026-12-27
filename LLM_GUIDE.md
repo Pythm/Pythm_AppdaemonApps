@@ -101,7 +101,7 @@ An entity that matches is not the same as the right entity for the job. Do not d
 
 - **Two sensors of one kind** (two outdoor lux or temperature sensors, two door sensors, two power meters): is the second a backup, a sensor for another side or room, or something else? The apps treat a list of sensors in one way (for example highest lux, lowest temperature, any open door), so the answer decides which app and which key gets each sensor.
 - **Who gets notifications:** which person labels go in `notify_receiver`, and whether people who are away should be notified.
-- **When a notification may come**, for apps with the keys `deliver`, `only_when_away`, `wait_until_home` or `max_wait_hours` in their README table (`notify_mobiles`, `appliance_notify`, `door_guard`, `rain_notify`): at once, not in the night, or only in the daytime, and whether a person who is away should get it later. In `notify_mobiles`, ask when the day starts (`daytime_start`), and without house modes also when the night starts (`night_start`). Do not suggest holding back safety messages.
+- **When a notification may come**, for apps with the keys `deliver`, `only_when_away`, `wait_until_home` or `max_wait_hours` in their README table (`notify_mobiles`, `appliance_notify`, `door_guard`, `rain_notify`): at once, not in the night, or only in the daytime, and whether a person who is away should get it later. In `notify_mobiles`, ask when the day starts (`daytime_start`), and when the night starts (`night_start`, used without a night mode and while the house is in away mode). Do not suggest holding back safety messages.
 - **An update from an older version:** the table "Changed defaults" under Notifications in the README lists the apps that now notify at another time or other people. Show the user the lines for their apps, and ask before you add keys to get the old behaviour back.
 - **Apps that act on their own** (doors, heaters, chargers, the fire alarm): what exactly may they do, and should it be on from the start.
 - **Thresholds and times** that depend on the home (rain limit, lux level, delays): suggest the README default and ask.
@@ -140,8 +140,8 @@ For each app, the keys below take Home Assistant entities. `on` on a `binary_sen
 
 | App | Key | Look for |
 |---|---|---|
-| `notify_mobiles` | `receiver` | `kind` `notify_service` named `mobile_app_...` (one per phone with the Companion app). |
-| `notify_mobiles` | `tracker` | `person.*` entities. |
+| `notify_mobiles` | `receiver` | `kind` `notify_service` named `mobile_app_...` (one per phone with the Companion app). For a notify group, ask if all its members are such phones: then set `companion_app: true`. |
+| `notify_mobiles` | `tracker` | `person.*` entities. Ask before you leave it out: a recipient without it counts as home and never gets notifications that are only for people who are away. |
 | `notify_mobiles` | `notify_state_change[].sensor` | Any entity the user wants a message about. Every change is sent, also `unavailable`. |
 | `door_guard`, `bathroomWindow`, `simultaneousOpened`, `rain_notify` | `sensor`, `simultaneous_sensor`, `windowsensors` | `binary_sensor` with `device_class` `door`, `window`, `opening` or `garage_door`. |
 | `bathroomWindow` | `humidity` | `sensor` with `device_class` `humidity`, in the bathroom. |
