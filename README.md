@@ -2,9 +2,10 @@
 
 Small, single-purpose [AppDaemon](https://appdaemon.readthedocs.io/) apps for Home Assistant: notifications, door and window reminders, appliance helpers, a wake-up routine, a fire-alarm handler and a few utilities. Each app is one Python file in [`apps/`](apps), configured in `apps.yaml`. Nothing needs to be edited in the code.
 
-- Tested with AppDaemon **4.5.x** in Docker, connected to Home Assistant.
+- Tested with AppDaemon **4.5** and **4.6** in Docker, connected to Home Assistant.
+- Updating from v1.1.2 or older? Some notifications now come at another time or to other people, see [Changed defaults](#changed-defaults).
 - MIT license, see [License](#license).
-- Larger apps by the same author live in their own repositories: [ad-Lightwand](https://github.com/Pythm/ad-Lightwand), [ad-ClimateCommander](https://github.com/Pythm/ad-ClimateCommander), [ad-ElectricalManagement](https://github.com/Pythm/ad-ElectricalManagement), [ElectricalPriceCalc](https://github.com/Pythm/ElectricalPriceCalc), [ad-ModeManagement](https://github.com/Pythm/ad-ModeManagement) and [ad-Weather](https://github.com/Pythm/ad-Weather).
+- Larger apps by the same author live in their own repositories: [ad-Lightwand](https://github.com/Pythm/ad-Lightwand), [ad-ClimateCommander](https://github.com/Pythm/ad-ClimateCommander), [ad-ElectricalManagement](https://github.com/Pythm/ad-ElectricalManagement), [ElectricalPriceCalc](https://github.com/Pythm/ElectricalPriceCalc), [ad-ModeManagement](https://github.com/Pythm/ad-ModeManagement), [ad-Weather](https://github.com/Pythm/ad-Weather) and [ad-AgentGateway](https://github.com/Pythm/ad-AgentGateway).
 - 🤖 Set up with an AI assistant: [`LLM_GUIDE.md`](LLM_GUIDE.md) finds your own entity ids in Home Assistant and writes the configuration (see also the section on entity ids further down).
 
 > [!IMPORTANT]
@@ -86,7 +87,7 @@ Do not want to look up entity ids and write YAML yourself? [`LLM_GUIDE.md`](LLM_
 
 | Requirement | Needed by |
 |---|---|
-| AppDaemon 4.5.x with the HASS plugin | all apps |
+| AppDaemon 4.5 or later with the HASS plugin | all apps |
 | Home Assistant Companion app on phones | actionable notifications (buttons) in most apps. Some options are iOS-only, see each app. |
 | `holidays` (pip) | `wake_up`, only with `country_code` |
 | `pydantic` (pip) | `simultaneousOpened` (through `ad_config.py`). Normally already installed with AppDaemon 4.x, run `pip install pydantic` if you see an import error. |
@@ -125,7 +126,7 @@ dependencies:
 An app that cannot find its notify app logs an ERROR naming the app.
 
 > [!WARNING]
-> AppDaemon starts **no app at all** if a name in `dependencies` does not exist in your configuration. Remove the line when you remove the app.
+> If a name in `dependencies` does not exist in your configuration, that app and every app that depends on it do **not start**. AppDaemon 4.6.1 logs no error about it, and older versions can start no app at all. Remove the line when you remove the app.
 
 Who receives a message: a recipient with a `tracker` only receives while the tracker is `home`, unless the app asks to notify people who are away. A recipient without `tracker` counts as home. While a tracker is `unavailable` or `unknown`, the message is sent.
 
@@ -141,18 +142,27 @@ The app that sends a notification can also ask for one of these. [`notify_mobile
 
 An app has these keys in `apps.yaml` only if they are in the table of that app.
 
-**Changed defaults.** Some apps now use these options. To get the old behaviour back, set the keys in the last column:
+Long press a notification on the phone to see its buttons.
+
+#### Changed defaults
+
+Your `apps.yaml` keeps working after an update from v1.1.2 or older, but some apps now use these options. To get the old behaviour back, set the keys in the last column:
 
 | App | From version | New default | As before |
 |---|---|---|---|
 | `appliance_notify` | 0.3.0 | Only people who are home, and not in the night | `deliver: now` and `also_if_not_home: true` |
 | `door_guard`, `rain_notify` | 0.4.0, 0.3.0 | Waits up to 24 hours for people who are away, was not sent to them | `wait_until_home: false` |
-| `bathroomWindow`, `simultaneousOpened` | 0.4.0, 0.3.0 | Waits for people who are away, was not sent to them | no key |
+| `bathroomWindow`, `simultaneousOpened` | 0.4.0, 0.3.0 | Waits for people who are away (24 and 10 hours), was not sent to them | no key |
+| `rain_notify` | 0.3.0 | Cleared from the phone when the windows are closed or the weather is over. After that a new one can come one hour after the last, was 3 hours | no key |
 | `log_energy_usage` | 0.3.0 | Sent in the daytime. The message about a sensor waits for people who are away | no key |
 | `appliance_home_connect` | 0.4.0 | "Could not find a time to start" is also sent to people who are away | no key |
-| `fire_alarm` | 0.3.0 | Critical: makes a sound also on a muted phone | no key |
+| `fire_alarm` | 0.3.0 | Critical: makes a sound also on a muted phone. Has a "False alarm" button | no key |
+| `doorbell`, `garagedoor` | 0.3.0, 0.3.1 | With a camera the notification comes 2 seconds later, so the picture is ready. The picture is also sent for iOS. The doorbell stream is also 2 seconds later | no key |
 
-Long press a notification on the phone to see its buttons.
+`notify_mobiles` itself has changed too, see [Changed in 0.4.0](#changed-in-040). Check these two:
+
+- **A notify group as receiver** needs `companion_app: true` to keep pictures and buttons.
+- **Your own notify app** (`notify_app` with another app than `notify_mobiles`) must accept keys it does not know: `def send_notification(self, **kwargs)`. The apps now also send `deliver`, `wait_until_home`, `max_wait_hours` and `critical`. It does not have to use them.
 
 ### Vacation helper
 
@@ -212,6 +222,11 @@ notify_mobiles:
         - mobile_app_first_kid
         - mobile_app_second_kid
 
+  daytime_start: '09:00:00'          # Optional, the default
+  night_start: '22:00:00'            # Optional, the default
+  max_wait_hours: 10                 # Optional, the default
+  json_path: /conf/persistent/notify_mobiles/   # Optional. Leave it out unless you want another folder
+
   siri_message:                      # Optional, iOS Shortcuts
     - message: food
       notify_receiver:
@@ -225,17 +240,17 @@ notify_mobiles:
         - Me
       notify_title: 'New IP address'
       notify_message: 'New IP address is'
-      deliver: daytime               # Optional, see When and to whom
+      deliver: daytime               # Optional, see When and to whom below
 ```
 
 | Key | Required | Default | Description |
 |---|---|---|---|
 | `recipients` | **Yes** (in practice) | `[]` | List of people. Without it every notification is dropped. |
 | `recipients[].person` | **Yes** | | Label other apps use in `notify_receiver`. |
-| `recipients[].receiver` | **Yes** | | List of notify service names (`mobile_app_...`), or notify entities with the `notify.` prefix, see Receivers below. With `send_via: email`, the SMTP notify entities (`notify.my_email`). |
+| `recipients[].receiver` | **Yes** | | List of notify service names (`mobile_app_...`), or notify entities with the `notify.` prefix, see [Receivers](#receivers). With `send_via: email`, the SMTP notify entities (`notify.my_email`). |
 | `recipients[].tracker` | No | none | `person` or `device_tracker` entity. Without it the recipient counts as home and gets no `only_when_away` notifications. See below. |
-| `recipients[].companion_app` | No | `false` | `true` when a receiver is a group of phones with the Companion app, see Receivers below. Not needed for `mobile_app_...`. |
-| `recipients[].send_via` | No | `notify` | `email` sends with the Home Assistant `smtp.send_message` action, see Email below. |
+| `recipients[].companion_app` | No | `false` | `true` when a receiver is a group of phones with the Companion app, see [Receivers](#receivers). Not needed for `mobile_app_...`. |
+| `recipients[].send_via` | No | `notify` | `email` sends with the Home Assistant `smtp.send_message` action, see [Email](#email). |
 | `daytime_start` | No | `09:00:00` | Clock time when `daytime` messages are sent. The night also ends here if no house mode has ended it. |
 | `night_start` | No | `22:00:00` | Start of the night when no night mode has been seen, and while the house is in away mode. |
 | `max_wait_hours` | No | `10` | How long a message waits for a person to come home, when the calling app does not set it. `0` is no limit. |
@@ -249,7 +264,9 @@ notify_mobiles:
 
 The `MODE_CHANGE` event name and the mode names come from [Mode names](#mode-names). The old `lightwand_language` and `language_file` options are ignored.
 
-**When and to whom.** The calling app decides, for each notification. Without any of these options a message is sent at once to everybody who is home.
+#### When and to whom
+
+The calling app decides, for each notification. Without any of these options a message is sent at once to everybody who is home.
 
 `deliver` is about the time only:
 
@@ -283,13 +300,81 @@ A recipient without `tracker` counts as home, so `only_when_away` notifications 
 
 `only_when_away` wins over the other two, and `also_if_not_home` over `wait_until_home`. A message that waits for the time is checked against who is home when it is sent. `max_wait_hours` counts from the moment `deliver` allows the message, so a `daytime` message from 22:30 can wait for you from 09:00 to 19:00. After that it is dropped, with a line in the log.
 
-- Waiting messages are kept in a file and survive a restart.
+- Waiting messages are kept in a file and survive a restart. It is `persistent/notify_mobiles/<app name>.json` in AppDaemon's config folder (the folder with `appdaemon.yaml`), or where `json_path` says. The texts are stored as they are, not encrypted. If the app cannot write the file, it logs a WARNING, and waiting messages are lost at a restart.
 - A new message with the same `tag` replaces the waiting one, and `clear_notification` with that `tag` removes it.
-- One waiting message is sent as it is. Several for the same person at the same moment become one notification with the number of messages as title and one line for each, without pictures and buttons.
+- One waiting message is sent as it is. Several for the same person at the same moment become one notification with the number of messages as title (`3 messages`) and one line for each, without pictures and buttons.
 - `critical=True` makes the phone play a sound also when it is muted (iOS and Android). It is sent at once, whatever `deliver` and `wait_until_home` say. People who are away still need `also_if_not_home`.
 - E-mail receivers get the message at once with every `deliver`.
 
-**Receivers.** `data` (tag, buttons, pictures, critical) is made for the Companion app and is only sent to services that start with `mobile_app_`. Other services get the message and title. A receiver that starts with `notify.` is a notify entity and gets the message and title with `notify.send_message`.
+#### Set up: hold messages at night
+
+1. Give every person in `recipients` a `tracker`. Holding for the night works without it, but then the app cannot know that somebody is away.
+2. Choose the times. Without any keys the night is from 22:00 to 09:00. Change it with `night_start` and `daytime_start`.
+3. If you use [ad-Lightwand](https://github.com/Pythm/ad-Lightwand) or [ad-ModeManagement](https://github.com/Pythm/ad-ModeManagement), there is nothing more to connect. The app hears their night and morning modes, and they decide the night from the first night mode on.
+4. Choose what waits. `appliance_notify` and `log_energy_usage` do it without any key. For other messages set `deliver` in the apps that have the key: `appliance_notify`, `door_guard`, `rain_notify`, and each entry of `siri_message` and `notify_state_change`.
+5. Test it in the evening: give one `notify_state_change` entry `deliver: daytime`, change the sensor after `night_start`, and look for the message in the file with waiting messages. It is sent at `daytime_start`.
+
+```yaml
+notify_mobiles:
+  module: notify_mobiles
+  class: Notify_Mobiles
+  night_start: '23:00:00'
+  daytime_start: '08:00:00'
+  recipients:
+    - person: Me
+      receiver:
+        - mobile_app_my_phone
+      tracker: person.me
+  notify_state_change:
+    - sensor: binary_sensor.mailbox
+      notify_receiver:
+        - Me
+      notify_title: 'Mailbox'
+      notify_message: 'Mailbox is'
+      deliver: morning             # not in the night
+      wait_until_home: true        # keep it for a person who is away
+      max_wait_hours: 0            # with no limit
+    - sensor: binary_sensor.garden_motion
+      notify_receiver:
+        - Me
+      notify_title: 'Garden'
+      notify_message: 'Motion in the garden is'
+      only_when_away: true         # only to people who are away. Needs tracker
+```
+
+Do not hold back safety messages.
+
+#### Set up: critical notifications
+
+A critical notification makes a sound also when the phone is muted. There is no key for it in `notify_mobiles`: the app that sends the message decides. `fire_alarm` always does. [ad-ElectricalManagement](https://github.com/Pythm/ad-ElectricalManagement) (`notify_charge_error`) and [ad-ModeManagement](https://github.com/Pythm/ad-ModeManagement) (`agent_gateway`) can. Your own app sends `critical=True`.
+
+1. The receiver must be a phone with the Companion app (`mobile_app_...`), or a group with `companion_app: true`. E-mail and other services get a normal message.
+2. **iPhone:** open the iOS Settings, Notifications, Home Assistant, and turn on Critical Alerts. Without it the message comes as a normal one.
+3. **Android:** the sound uses the alarm volume, so do not set that to zero. The first critical message creates the notification channel `alarm_stream` in the settings of the Companion app. Do Not Disturb can still stop it: allow that channel to override Do Not Disturb if you want to hear it then.
+4. Test each phone while it is muted. In Home Assistant open Developer tools, Actions, and run this with the name of your phone:
+
+```yaml
+action: notify.mobile_app_my_phone
+data:
+  title: Test
+  message: Critical notification
+  data:
+    ttl: 0
+    priority: high
+    channel: alarm_stream
+    push:
+      interruption-level: critical
+      sound:
+        name: default
+        critical: 1
+        volume: 1.0
+```
+
+An iPhone does not replace a critical notification with a new one that has the same `tag`, and `clear_notification` removes only the newest one with that tag. See [Critical notifications](https://companion.home-assistant.io/docs/notifications/critical-notifications/) in the Companion app documentation.
+
+#### Receivers
+
+`data` (tag, buttons, pictures, critical) is made for the Companion app and is only sent to services that start with `mobile_app_`. Other services get the message and title. A receiver that starts with `notify.` is a notify entity and gets the message and title with `notify.send_message`.
 
 A notify group can have any name. If all its members are phones with the Companion app, set `companion_app: true` on the recipient, so the group also gets `data` and `clear_notification`. The key applies to every receiver of that recipient, except notify entities. It is for a group that is a notify service (made in YAML with `platform: group`). A group that is a notify entity cannot take `data`: list the phones instead.
 
@@ -301,9 +386,11 @@ A notify group can have any name. If all its members are phones with the Compani
       companion_app: true
 ```
 
-**Changed in 0.4.0.** Nothing has to be changed in your `apps.yaml`, unless you have a notify group as receiver: set `companion_app: true` or list the phones instead, to keep tags and buttons. A tracker that is `unavailable` or `unknown` no longer stops a message, `clear_notification` is sent also to people who are away, and `data` only goes to `mobile_app_` services and recipients with `companion_app`. The app logs a WARNING for a recipient without `person` or `receiver` and for a tracker that does not exist.
+#### Changed in 0.4.0
 
-**Calling it from your own app:**
+Nothing has to be changed in your `apps.yaml`, unless you have a notify group as receiver: set `companion_app: true` or list the phones instead, to keep tags and buttons. A tracker that is `unavailable` or `unknown` no longer stops a message, `clear_notification` is sent also to people who are away, and `data` only goes to `mobile_app_` services and recipients with `companion_app`. The app logs a WARNING for a recipient without `person` or `receiver` and for a tracker that does not exist.
+
+#### Calling it from your own app
 
 ```python
 notify = self.ADapi.get_app('notify_mobiles')
@@ -323,9 +410,13 @@ notify.send_notification(
 # Sending message='clear_notification' with the same tag clears it on the phone, home or not. It is only sent to phones with the Companion app.
 ```
 
-**Siri / iOS Shortcuts.** In the Shortcuts app add Home Assistant, Fire Event, event name `ios.lightwand-mode-change` (or your `ios_event`) and event data `{"message":"food"}`. When `siri_message` is configured, the matching entry sends its notification. Every received message is also re-fired as a `MODE_CHANGE` event, which is how Lightwand and ModeManagement receive mode changes from Shortcuts.
+#### Siri and iOS Shortcuts
 
-**Email.** Set up the SMTP integration in Home Assistant (Settings, Devices & services). It creates a notify entity for each email address you add. Use these entities as receivers of a recipient with `send_via: email`:
+In the Shortcuts app add Home Assistant, Fire Event, event name `ios.lightwand-mode-change` (or your `ios_event`) and event data `{"message":"food"}`. When `siri_message` is configured, the matching entry sends its notification. Every received message is also re-fired as a `MODE_CHANGE` event, which is how Lightwand and ModeManagement receive mode changes from Shortcuts.
+
+#### Email
+
+Set up the SMTP integration in Home Assistant (Settings, Devices & services). It creates a notify entity for each email address you add. Use these entities as receivers of a recipient with `send_via: email`:
 
 ```yaml
   recipients:
@@ -511,7 +602,7 @@ garage_door:
 | `notify_receiver` | **Yes** | | Person labels. |
 | `auto_open` | No | none | **List** of items with `presence` (**required**, a `person` or tracker) and `switch` (optional `input_boolean`). An item without `presence` is ignored with an ERROR. |
 | `camera` | No | none | Camera for the notification photo. |
-| `target_directory` | No | `www/snapshots/` | Snapshot folder. The path must contain a `www` segment, exist for Home Assistant, and be in Home Assistant's `allowlist_external_dirs`. |
+| `target_directory` | No | `www/snapshots/` | Snapshot folder. The path must contain a `www` segment, exist for Home Assistant, and be in Home Assistant's `allowlist_external_dirs`. Anyone who can reach Home Assistant and knows the file name can open the picture **without login**. |
 | `snapshot_keep_days` | No | none | Delete snapshots (`image_*.jpg`) in `target_directory` older than this many days after each new snapshot. Without it nothing is ever deleted. Applies to every snapshot in that folder, also from other apps. Files in `www` are served at `/local/` without login. AppDaemon must have the folder at the same path as Home Assistant, otherwise nothing is deleted. The app logs a WARNING once if AppDaemon does not find a new snapshot there. |
 
 **Auto-open.** With a `switch`, turning the switch on arms the door for that person. When the person arrives home (the state changes to `home` from `not_home` or a zone), the garage is opened and the switch is turned off, so it has to be turned on again for the next arrival. Arrival from `unavailable` or `unknown`, for example after a restart of Home Assistant or the tracker, does not open the door. Without a `switch` the item is armed when AppDaemon starts and opens the door once; it is armed again only when the app reloads, so use a switch.
@@ -550,7 +641,7 @@ doorbell:
 | `notify_message` | No | `Someone at the door` | |
 | `notify_when_away` | No | `true` | Notify people who are not home. |
 | `camera` | No | none | Without a camera there is no snapshot and no stream. |
-| `target_directory` | No | `www/snapshots/` | As for `garagedoor`: must contain `www`, be a path Home Assistant can write, and be allowlisted. |
+| `target_directory` | No | `www/snapshots/` | As for `garagedoor`: must contain `www`, be a path Home Assistant can write, and be allowlisted. The pictures can be opened **without login**. |
 | `snapshot_keep_days` | No | none | As for `garagedoor`. |
 | `media_player` | No | none | Media player, or a list. A player that is `playing` is stopped, then every player that is not `off`, `standby`, `unavailable` or `unknown` receives `camera/play_stream`. |
 | `chime` | No | none | A `number` or `input_number` entity. |
@@ -721,7 +812,7 @@ dishwasher:
 | `vacation` | No | `input_boolean.vacation` | Blocks the actual start while on. Scheduling and notifications still happen. |
 | `price_app` | No | `electricalPriceCalc` | Name of the ElectricalPriceCalc app. |
 
-How the day or night program is chosen: from `night.finish_by - night.running_time` up to `day.finish_by - day.running_time` (03:00 to 13:00 with the values above) the day program is used, otherwise the night program. Notification buttons let you start either program immediately. When you press remote start and the program has to wait for the night or away mode, you get a notification right away ("Remote start registered. ... starts when the mode is ..."), so you know the integration reported it. When the start is planned for a later time you get "Starting ... at HH:MM". When it starts at once there is no notification. With `run_during_nightmode` or `run_during_awaymode` set, a remote start waits for that mode, unless the house is already in it (the app tracks the house mode from `MODE_CHANGE` events since it started). The app only schedules when you press remote start (`off` to `on`) or when the whole-house `night` or `away` mode event arrives (room modes such as a variant of night for one room are ignored); remote start is checked when the program is about to start, not when the mode changes. It does not schedule at startup, because Home Connect keeps remote start on after a wash. If the appliance does not accept the start (Home Connect sometimes answers BadRequest), the app checks the active program after a minute and sends the start again, up to 3 more times. If it still has not started, it logs a WARNING and sends a notification. Skipped starts (remote start off, vacation, program already active) are logged at INFO. If AppDaemon restarts while a start is waiting, press remote start again. If the price app has no start time yet (for example before tomorrow's prices are published), the app asks again every 30 minutes, up to 6 times, then sends a notification, also to people who are away, and does not start. Mode names and the `MODE_CHANGE` event come from `ad-Lightwand` when it is installed, otherwise English.
+How the day or night program is chosen: from `night.finish_by - night.running_time` up to `day.finish_by - day.running_time` (03:00 to 13:00 with the values above) the day program is used, otherwise the night program. Notification buttons let you start either program immediately. When you press remote start and the program has to wait for the night or away mode, you get a notification right away ("Remote start registered. ... starts when the mode is ..."), so you know the integration reported it. When the start is planned for a later time you get "Starting ... at HH:MM". When it starts at once there is no notification. With `run_during_nightmode` or `run_during_awaymode` set, a remote start waits for that mode, unless the house is already in it (the app tracks the house mode from `MODE_CHANGE` events since it started). The app only schedules when you press remote start (`off` to `on`) or when the whole-house `night` or `away` mode event arrives (room modes such as a variant of night for one room are ignored); remote start is checked when the program is about to start, not when the mode changes. It does not schedule at startup, because Home Connect keeps remote start on after a wash. If the appliance does not accept the start (Home Connect sometimes answers BadRequest), the app checks the active program after a minute and sends the start again, up to 3 more times. If it still has not started, it logs a WARNING and sends a notification. A start that is skipped because of vacation, or because the program is already active, is logged at INFO. With remote start off, the start is skipped without a log line. If AppDaemon restarts while a start is waiting, press remote start again. If the price app has no start time yet (for example before tomorrow's prices are published), the app asks again every 30 minutes, up to 6 times, then sends a notification, also to people who are away, and does not start. Mode names and the `MODE_CHANGE` event come from `ad-Lightwand` when it is installed, otherwise English.
 
 **Note:** when vacation turns off, the day program is scheduled whatever the time of day, also if remote start is off.
 
@@ -926,7 +1017,7 @@ firealarm:
 | `screens` | No | none | Cover, or a list, to open when someone is home. A cover is opened unless its `current_position` is 100. |
 | `modeManagementApp` | No | none | ModeManagement app name used for "anyone home". Without it, or if the app is not found (a WARNING is logged), someone is assumed to be home. |
 
-The notification names the detector by its friendly name and is sent before the devices are turned off. It is critical, so the phone plays a sound also when it is muted (on iOS the Companion app must be allowed to send critical alerts). Without the notify app (an ERROR is logged) the rest still works.
+The notification names the detector by its friendly name and is sent before the devices are turned off. It is critical, so the phone plays a sound also when it is muted (the phone must allow it, see [Set up: critical notifications](#set-up-critical-notifications)). Without the notify app (an ERROR is logged) the rest still works.
 
 **False alarm button.** The notification has a "False alarm" button. It fires the `false_alarm` mode at once, also while a detector is still `on`. Everyone in `notify_receiver` with the Companion app can press it. It works once for each fire, and does nothing when there is no fire. What the app has turned off or opened stays that way. A detector that turns `on` after that is a new fire.
 
@@ -965,11 +1056,13 @@ Only the IP (`content`) is changed, so TTL and comment stay. Only IPv4 `A` recor
 
 ## Troubleshooting
 
-- **AppDaemon starts no app after I changed `dependencies`:** a name in `dependencies` is not an app in your configuration. Fix the name or remove the line.
+- **An app, or all apps, do not start after I changed `dependencies`:** a name in `dependencies` is not an app in your configuration. There may be no error in the log. Fix the name or remove the line.
 - **ERROR "Could not find app ...":** the notify app (or the price app) was not loaded when the app started. Check the name (`notify_app`, `price_app`) and add it to `dependencies`.
 - **KeyError for `notify_receiver` or another key on start:** a required key is missing, see the table of the app.
 - **Nothing happens and nothing is logged:** set `log_level: DEBUG` in the app's section, check the entity ids, and the namespace if you have more than one Home Assistant.
-- **A notification comes late or not at all:** it may be waiting. Look in `persistent/notify_mobiles/<app name>.json`, and see When and to whom under [`notify_mobiles`](#notify_mobiles).
+- **A notification comes late or not at all:** it may be waiting. Look in `persistent/notify_mobiles/<app name>.json`, and see [When and to whom](#when-and-to-whom).
+- **A person never gets some notifications:** those that are only for people who are away are not sent to a recipient without `tracker`, who counts as home.
+- **A critical notification makes no sound on a muted phone:** see [Set up: critical notifications](#set-up-critical-notifications).
 - **WARNING "No recipient has the person label":** `notify_receiver` in one of your apps has a name that is not a `person` in `recipients`.
 - **Mode names are English although I translated them:** see [Mode names](#mode-names) and add `dependencies: mode_translation`.
 - **Snapshot notification has no image:** the target directory must be writable by Home Assistant, contain a `www` segment and be in `allowlist_external_dirs`.
