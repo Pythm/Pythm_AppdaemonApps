@@ -195,7 +195,6 @@ class HomeConnect(ad.ADBase):
             self.handler = self.ADapi.run_at(self.startWashing, startWashingAt,
                 program = program['program']
             )
-            self.ADapi.log(f"{self.name}: {program['program']} planned at {startWashingAt.strftime('%H:%M')}", level = 'INFO') ###
             self.notify_app.send_notification(
                 message = f"Starting {program['program']} at {startWashingAt.strftime('%H:%M')}",
                 message_title = "Appliances",
@@ -252,12 +251,10 @@ class HomeConnect(ad.ADBase):
         if tries > 0 and self.ADapi.get_state(self.active_program, namespace = self.HASS_namespace) == program:
             return  # The retry is not needed: the program is active now
         if tries == 0 and self.ADapi.get_state(self.active_program, namespace = self.HASS_namespace) == program:
-            self.ADapi.log(f"{self.name}: {program} is already the active program. Not starting.", level = 'INFO') ###
             return
         if not self._remote_start_is_on():
             return  # Silent: remote start off is the normal case on most nights
         if self.away_state:
-            self.ADapi.log(f"{self.name}: Vacation is on. Not starting {program}.", level = 'INFO') ###
             return
         self.ADapi.call_service("select/select_option",
             entity_id = self.active_program,
