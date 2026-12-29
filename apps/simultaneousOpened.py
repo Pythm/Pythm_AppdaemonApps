@@ -5,7 +5,7 @@ Check if two sensors(door/windows) are on/opened at the same time
     @Pythm / https://github.com/Pythm
 
 """
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from appdaemon import adbase as ad
 
@@ -183,5 +183,6 @@ class SimultaneousOpen(ad.ADBase):
             message_title = self.notify_title,
             message_recipient = self.notify_receiver,
             also_if_not_home = self.also_if_not_home,
+            wait_until_home = True,
             data = data
         )

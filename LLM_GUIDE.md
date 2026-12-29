@@ -84,13 +84,13 @@ What is in the index, and what is not: entity ids, names, rooms, integration, de
 ## Rules for the assistant
 
 1. **Entity ids come from the index, never from memory.** An id you did not find in `.local/ha_index.jsonl` does not go into the YAML. If several entities match (two door sensors, a sensor and its battery), show the user a short list with name and room and ask. If nothing matches, say so. Do not make an id up.
-2. **Helpers do not exist until the user creates them.** `input_boolean`, `input_datetime`, `input_text` and `input_number` entities used by some apps are created in Settings, Devices & services, Helpers. If one is missing, tell the user exactly what to create (type and suggested name), then run the script again.
+2. **Helpers do not exist until the user creates them.** `input_boolean`, `input_button`, `input_datetime`, `input_text` and `input_number` entities used by some apps are created in Settings, Devices & services, Helpers. If one is missing, tell the user exactly what to create (type and suggested name), then run the script again.
 3. **Keys come from the README.** Read the section of the app in `README.md` for keys, required/optional and defaults. Do not invent keys.
 4. **Read-only towards Home Assistant.** Prefer an existing Home Assistant MCP server (see "First check"), otherwise the token is for `tools/ha_snapshot.py` only. Do not use it for any other call, and never call a service or change a state unless the user asks for it in that message.
 5. **Never read, print, store or repeat the token.** Not in chat, not in `apps.yaml`, not in `secrets.yaml`, not in logs or commit messages.
 6. **Ask before editing `apps.yaml`.** Back it up first (copy to `apps.yaml.bak`), add **one app at a time**, show the user the block, and explain in one or two sentences what it will do. For apps that act on their own (`garagedoor`, `espresso_machine`, `appliance_home_connect`, `charger_controller`, `fire_alarm`) get an explicit yes.
 7. **Start with `notify_mobiles`.** Most apps need it. Every app that notifies gets `dependencies: [notify_mobiles]` and a `notify_receiver` that matches a `person` label defined in `notify_mobiles`.
-8. **Never add a name to `dependencies` that is not an app in `apps.yaml`.** AppDaemon then starts **no app at all**.
+8. **Never add a name to `dependencies` that is not an app in `apps.yaml`.** That app and every app that depends on it do not start, on some versions no app at all, and there may be no error in the log.
 9. **Validate before telling the user it is done.** Parse the YAML, check every `dependencies` name exists as an app, check every entity id exists in the index, and check that required keys from the README are present. Then ask the user to look at the AppDaemon log for ERROR lines after a reload, or help them read it.
 10. **No git actions without being asked.** Do not commit or push. `.local/` is ignored by git; if `git status` ever lists a file from it, stop and tell the user.
 11. **Do not paste the index into the chat.** Search it (see below). It is large and it describes the user's home.
@@ -101,7 +101,12 @@ An entity that matches is not the same as the right entity for the job. Do not d
 
 - **Two sensors of one kind** (two outdoor lux or temperature sensors, two door sensors, two power meters): is the second a backup, a sensor for another side or room, or something else? The apps treat a list of sensors in one way (for example highest lux, lowest temperature, any open door), so the answer decides which app and which key gets each sensor.
 - **Who gets notifications:** which person labels go in `notify_receiver`, and whether people who are away should be notified.
+- **When a notification may come**, for apps with the keys `deliver`, `only_when_away`, `wait_until_home` or `max_wait_hours` in their README table (`notify_mobiles`, `appliance_notify`, `door_guard`, `rain_notify`): at once, not in the night, or only in the daytime, and whether a person who is away should get it later. In `notify_mobiles`, ask when the day starts (`daytime_start`), and when the night starts (`night_start`, used without a night mode and while the house is in away mode). Do not suggest holding back safety messages. The steps are in the README under "Set up: hold messages at night".
+- **Critical notifications** (`fire_alarm` always sends them, other apps can): tell the user that each phone must allow them, and ask them to run the test in the README under "Set up: critical notifications" on every phone. Do not call it done before they have heard the sound on a muted phone.
+- **Camera pictures in `www`** (`doorbell`, `garagedoor`): tell the user that the files can be opened without login by anyone who can reach Home Assistant and knows the file name, and ask if that is fine.
+- **An update from an older version:** the table "Changed defaults" under Notifications in the README lists the apps that now notify at another time or other people. Show the user the lines for their apps, and ask before you add keys to get the old behaviour back. If they have their own notify app instead of `notify_mobiles`, check that its `send_notification` accepts `**kwargs`.
 - **Apps that act on their own** (doors, heaters, chargers, the fire alarm): what exactly may they do, and should it be on from the start.
+- **An AI agent** (`ask_agent`): who can press the button? Tell the user that everyone who can gives the agent instructions, with all its tools, and get an explicit yes.
 - **Thresholds and times** that depend on the home (rain limit, lux level, delays): suggest the README default and ask.
 - **Sensors that report `unavailable` or `unknown` on purpose** (an alert app may be meant to fire when a sensor drops off): do not filter or "fix" this without asking.
 - **A sensor from a helper, car or heat pump** that looks like it fits (for example an `Outside temperature` of a heat pump): ask before using it. It is often not the sensor the user means.
@@ -138,8 +143,10 @@ For each app, the keys below take Home Assistant entities. `on` on a `binary_sen
 
 | App | Key | Look for |
 |---|---|---|
-| `notify_mobiles` | `receiver` | `kind` `notify_service` named `mobile_app_...` (one per phone with the Companion app). |
-| `notify_mobiles` | `tracker` | `person.*` entities. |
+| `notify_mobiles` | `receiver` | `kind` `notify_service` named `mobile_app_...` (one per phone with the Companion app). For a notify group, ask if all its members are such phones: then set `companion_app: true`. |
+| `notify_mobiles` | `tracker` | `person.*` entities. Ask before you leave it out: a recipient without it counts as home and never gets notifications that are only for people who are away. |
+| `notify_mobiles` | `notify_state_change[].sensor` | Any entity the user wants a message about. Every change is sent, also `unavailable`. |
+| `ask_agent` | `questions[].button`, `questions[].text` | Helpers you create: an `input_button`, and an `input_text` with maximum length 255. |
 | `door_guard`, `bathroomWindow`, `simultaneousOpened`, `rain_notify` | `sensor`, `simultaneous_sensor`, `windowsensors` | `binary_sensor` with `device_class` `door`, `window`, `opening` or `garage_door`. |
 | `bathroomWindow` | `humidity` | `sensor` with `device_class` `humidity`, in the bathroom. |
 | `simultaneousOpened` | `temperature_sensor`, `climate` | `sensor` with `device_class` `temperature` (outdoor is usual); a `climate.*` entity. |
@@ -176,7 +183,8 @@ For each app, the keys below take Home Assistant entities. `on` on a `binary_sen
 - A sensor that shows `unavailable` or `unknown` is a Home Assistant problem, not an app problem. Fix the device or battery first.
 - Start with one app, check it works, then add the next. Add `notify_mobiles` before everything else.
 - Test door and safety apps while you are home, with the device in front of you.
-- If an app seems to do nothing: check the log for ERROR lines, check the entity ids with `grep` in the index, and check that `notify_receiver` matches a `person:` label in `notify_mobiles`.
+- If an app seems to do nothing: check the log for ERROR lines, check the entity ids with `grep` in the index, and check that `notify_receiver` matches a `person:` label in `notify_mobiles` (it logs a WARNING for a label it does not know).
+- If a notification does not come: it may be waiting for the morning or for the person to come home. The waiting messages are in `persistent/notify_mobiles/<app name>.json` in AppDaemon's config folder. Read the file, do not edit it.
 - Run `tools/ha_snapshot.py` again after you add devices or rename entities. The index is a snapshot.
 
 ## Finding a device's rated power (watts)

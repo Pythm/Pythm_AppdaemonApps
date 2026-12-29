@@ -4,7 +4,7 @@
     @Pythm / https://github.com/Pythm
 """
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 
 from appdaemon import adbase as ad
 import datetime
@@ -126,7 +126,6 @@ class HomeConnect(ad.ADBase):
         """ Remote start is registered, but the program waits for a mode. The notification
             shows that the integration reported the remote start. """
 
-        self.ADapi.log(f"{self.name}: Remote start registered. {program['program']} waits for mode {mode}.", level = 'INFO')
         self.notify_app.send_notification(
             message = f"Remote start registered. {program['program']} starts when the mode is {mode}.",
             message_title = "Appliances",
@@ -152,10 +151,8 @@ class HomeConnect(ad.ADBase):
 
         # Remote start is checked when the program is about to start (startWashing), not here.
         if mode == translations.away and self.awaymode_calculate:
-            self.ADapi.log(f"{self.name}: Mode {mode}. Planning {self.dayprogram['program']}", level = 'INFO')
             self._scheduleWashing(self.dayprogram)
         elif mode == translations.night and self.nightmode_calculate:
-            self.ADapi.log(f"{self.name}: Mode {mode}. Planning {self.nightprogram['program']}", level = 'INFO')
             self._scheduleWashing(self.nightprogram)
 
     # ------------------------------------------------------------------
@@ -198,7 +195,7 @@ class HomeConnect(ad.ADBase):
             self.handler = self.ADapi.run_at(self.startWashing, startWashingAt,
                 program = program['program']
             )
-            self.ADapi.log(f"{self.name}: {program['program']} planned at {startWashingAt.strftime('%H:%M')}", level = 'INFO')
+            self.ADapi.log(f"{self.name}: {program['program']} planned at {startWashingAt.strftime('%H:%M')}", level = 'INFO') ###
             self.notify_app.send_notification(
                 message = f"Starting {program['program']} at {startWashingAt.strftime('%H:%M')}",
                 message_title = "Appliances",
@@ -227,7 +224,7 @@ class HomeConnect(ad.ADBase):
             message = f"Could not find a time to start {program['program']}. Not started. Use the buttons to start it now.",
             message_title = "Appliances",
             message_recipient = self.notify_receiver,
-            also_if_not_home = False,
+            also_if_not_home = True,
             data = self._notification_data()
         )
 
@@ -255,21 +252,22 @@ class HomeConnect(ad.ADBase):
         if tries > 0 and self.ADapi.get_state(self.active_program, namespace = self.HASS_namespace) == program:
             return  # The retry is not needed: the program is active now
         if tries == 0 and self.ADapi.get_state(self.active_program, namespace = self.HASS_namespace) == program:
-            self.ADapi.log(f"{self.name}: {program} is already the active program. Not starting.", level = 'INFO')
-        elif not self._remote_start_is_on():
-            self.ADapi.log(f"{self.name}: Remote start is not on. Not starting {program}.", level = 'INFO')
-        elif self.away_state:
-            self.ADapi.log(f"{self.name}: Vacation is on. Not starting {program}.", level = 'INFO')
-        else:
-            self.ADapi.call_service("select/select_option",
-                entity_id = self.active_program,
-                option = program,
-                namespace = self.HASS_namespace
-            )
-            self.start_retry_handler = self.ADapi.run_in(self._check_started, START_RETRY_SECONDS,
-                program = program,
-                tries = tries + 1
-            )
+            self.ADapi.log(f"{self.name}: {program} is already the active program. Not starting.", level = 'INFO') ###
+            return
+        if not self._remote_start_is_on():
+            return  # Silent: remote start off is the normal case on most nights
+        if self.away_state:
+            self.ADapi.log(f"{self.name}: Vacation is on. Not starting {program}.", level = 'INFO') ###
+            return
+        self.ADapi.call_service("select/select_option",
+            entity_id = self.active_program,
+            option = program,
+            namespace = self.HASS_namespace
+        )
+        self.start_retry_handler = self.ADapi.run_in(self._check_started, START_RETRY_SECONDS,
+            program = program,
+            tries = tries + 1
+        )
 
     def _check_started(self, **kwargs) -> None:
         """ The appliance sets active program when it accepted the start. If not, send it again. """

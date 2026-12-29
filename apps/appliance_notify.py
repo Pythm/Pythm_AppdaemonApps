@@ -7,9 +7,11 @@
     @Pythm / https://github.com/Pythm
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from appdaemon import adbase as ad
+
+from utils_apps import delivery_options
 
 class Dryer(ad.ADBase):
 
@@ -26,6 +28,7 @@ class Dryer(ad.ADBase):
         self.notify_receiver = self.args['notify_receiver']
         self.notify_title = self.args.get('notify_title', 'Tumbledryer')
         self.notify_message = self.args.get('notify_message', 'Tumbledryer is finished')
+        self.delivery:dict = delivery_options(self.args, deliver = 'morning')
 
             # Namespaces
         self.HASS_namespace = self.args.get('HASS_namespace', 'default')
@@ -121,8 +124,8 @@ class Dryer(ad.ADBase):
             message = self.notify_message,
             message_title = self.notify_title,
             message_recipient = self.notify_receiver,
-            also_if_not_home = True,
-            data = data
+            data = data,
+            **self.delivery
         )
 
     def _notify_event(self, event_name, data, **kwargs) -> None:
