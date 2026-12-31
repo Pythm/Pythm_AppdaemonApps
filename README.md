@@ -41,7 +41,7 @@ Apps cooperate through AppDaemon app names, Home Assistant entities and events, 
 
 ## Quick start
 
-1. Install AppDaemon and connect it to Home Assistant (see the [AppDaemon docs](https://appdaemon.readthedocs.io/en/latest/INSTALL.html)).
+1. Install AppDaemon and connect it to Home Assistant (see the [AppDaemon docs](https://appdaemon.readthedocs.io/en/latest/INSTALL.html), or let an AI assistant do it with you: [`LLM_Appdaemon_Install.md`](LLM_Appdaemon_Install.md)).
 2. Clone this repository into your AppDaemon `apps` directory:
 
    ```bash
@@ -83,6 +83,8 @@ front_door_guard:
 ### Set up with an AI assistant
 
 Do not want to look up entity ids and write YAML yourself? [`LLM_GUIDE.md`](LLM_GUIDE.md) tells an AI assistant how to do it for you. A read-only script, [`tools/ha_snapshot.py`](tools/ha_snapshot.py), lists your Home Assistant entities in a local file (git ignores it), and the assistant uses that list to fill in `apps.yaml`. The guide explains how to create the access token and where to put it. The token is never typed into a chat.
+
+No AppDaemon yet? [`LLM_Appdaemon_Install.md`](LLM_Appdaemon_Install.md) is a guide for the assistant to install it with you, as a Home Assistant add-on or in Docker.
 
 ## Requirements
 
