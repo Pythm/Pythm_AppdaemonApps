@@ -4,6 +4,8 @@ This guide lets an AI assistant (Claude Code, Codex, or any assistant that can r
 
 It has two parts: a short one for **you**, and rules for **the assistant**. You do not need to know YAML or Python.
 
+AppDaemon must be installed and connected to Home Assistant first. If it is not, start with [`LLM_Appdaemon_Install.md`](LLM_Appdaemon_Install.md).
+
 > [!IMPORTANT]
 > The apps control real things: doors, heaters, appliances and a smoke-alarm reaction. The assistant must explain what an app will do and get a clear "yes" from you before it is added.
 
